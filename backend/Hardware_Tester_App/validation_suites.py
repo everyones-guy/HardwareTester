@@ -16,6 +16,14 @@ RESTORED = (
     "safetyWarning",
 )
 
+STRESS_SUITE_ID = "simulator-stress"
+STRESS_CASES = (
+    ("Healthy baseline", "preset-healthy", ["passed"]),
+    ("Delayed responses", "preset-delayed", ["passed"]),
+    ("Reject bad telemetry", "preset-sustained-bad-reading", ["failed"]),
+    ("Timeout and recovery", "preset-recovery", ["failed", "passed"]),
+)
+
 
 def normalize(data):
     if not isinstance(data, dict):
@@ -112,10 +120,15 @@ class SuiteRunner:
         return copy.deepcopy(plan), scenarios
 
     def start(self, identity, device_id, actor=None):
+        return self.start_suite(
+            self.find("validationSuites", identity), device_id, actor
+        )
+
+    def start_suite(self, definition, device_id, actor=None):
         lab = self.lab
         if lab.active or self.active:
             raise LabError("Stop the active test or suite first.", 409)
-        suite = copy.deepcopy(self.find("validationSuites", identity))
+        suite = copy.deepcopy(definition)
         device = lab.device(device_id)
         if device["adapter"] != "simulation":
             raise LabError("Validation suites run on simulated devices only.", 403)
@@ -303,3 +316,27 @@ def register_suites(app, lab):
         with lab.lock:
             runner.cancel()
             return jsonify(state=lab.snapshot())
+
+    @app.post("/api/lab/suite-runs/stress")
+    def simulator_stress():
+        with lab.lock:
+            data = request.get_json()
+            if not isinstance(data, dict):
+                raise LabError("Use a JSON object.")
+            device = lab.device(data.get("deviceId"))
+            suite = {
+                "id": STRESS_SUITE_ID,
+                "version": 1,
+                "name": "Simulator stress test",
+                "description": "Exercise delay, invalid telemetry, timeout, and recovery.",
+                "kind": device["kind"],
+                "planId": "smoke",
+                "cases": [
+                    {"name": name, "scenarioId": scenario, "expected": expected}
+                    for name, scenario, expected in STRESS_CASES
+                ],
+            }
+            identity = runner.start_suite(
+                suite, device["id"], getattr(g, "workbench_user", None)
+            )
+            return jsonify(state=lab.snapshot(), suiteRunId=identity)

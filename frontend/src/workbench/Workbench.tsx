@@ -9,6 +9,9 @@ import EventLog from './EventLog';
 import ConnectionDiagnostics from './ConnectionDiagnostics';
 import UserManagement from './UserDirectory';
 import PiInventories from './PiInventories';
+import AiTooling from './AiTooling';
+import DashboardTabs, { useDashboardTab } from './DashboardTabs';
+import HardwarePreferences, { readHardwarePreferences } from './HardwarePreferences';
 import FirmwareLibrary from './FirmwareLibrary';
 import UiCatalog from './UiCatalog';
 import { useEffect, useRef, useState } from 'react';
@@ -29,6 +32,7 @@ import {
   FiRefreshCw,
   FiSearch,
   FiServer,
+  FiTool,
   FiTerminal,
   FiTrash2,
   FiUpload,
@@ -61,6 +65,37 @@ import { authRequest, Session, SignIn } from './Accounts';
 import BuildInfo from './BuildInfo';
 import { labRequest, savedBackendMode, ServerResponse } from './backend';
 
+const overviewTabs = [
+  ['overview', 'Overview'],
+  ['bench', 'Bench'],
+  ['activity', 'Activity'],
+] as const;
+const deviceTabs = [
+  ['overview', 'Overview'],
+  ['devices', 'Devices'],
+  ['inspector', 'Inspector'],
+] as const;
+const benchTabs = [
+  ['overview', 'Overview'],
+  ['run', 'Run a test'],
+  ['activity', 'Activity'],
+  ['device', 'Device'],
+] as const;
+const resultTabs = [
+  ['overview', 'Overview'],
+  ['history', 'Run history'],
+  ['analysis', 'Analysis'],
+  ['report', 'Run report'],
+] as const;
+const settingsTabs = [
+  ['overview', 'All settings'],
+  ['account', 'Account'],
+  ['engine', 'Engine'],
+  ['hardware', 'Hardware'],
+  ['data', 'Workspace data'],
+  ['about', 'About'],
+] as const;
+
 function download(name: string, value: unknown) {
   const url = URL.createObjectURL(
     new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }),
@@ -88,6 +123,11 @@ function Status({ value }: { value: string }) {
 
 export default function Workbench() {
   const navigate = useNavigate();
+  const { tab: overviewTab } = useDashboardTab(overviewTabs);
+  const { tab: deviceTab } = useDashboardTab(deviceTabs);
+  const { tab: benchTab } = useDashboardTab(benchTabs);
+  const { tab: resultTab } = useDashboardTab(resultTabs);
+  const { tab: settingsTab } = useDashboardTab(settingsTabs);
   const [logRun, setLogRun] = useState('');
   const [lab, setLab] = useState<LabState>(() =>
     savedBackendMode() ? { version: 1, devices: [], runs: [], logs: [] } : loadState(),
@@ -600,6 +640,14 @@ export default function Workbench() {
     );
     announce('Test cancelled.');
   }
+  function openAddDevice() {
+    const defaults = readHardwarePreferences();
+    setKind(defaults.profile);
+    setAdapter(serverMode && hardwareAllowed ? defaults.adapter : 'simulation');
+    setEndpoint('');
+    setModal(true);
+  }
+
   async function addDevice(event: React.FormEvent) {
     event.preventDefault();
     if (!name.trim() || lab.devices.length >= 100) return;
@@ -986,6 +1034,7 @@ export default function Workbench() {
             ['/suites', 'Validation suites', FiCheck],
             ['/results', 'Results', FiActivity],
             ['/logs', 'Activity log', FiTerminal],
+            ['/ai-tooling', 'AI Tooling', FiTool],
           ].map(([to, label, Icon]) => {
             const Component = Icon as typeof FiGrid;
             return (
@@ -1072,12 +1121,17 @@ export default function Workbench() {
                     <button
                       className="button primary"
                       disabled={!canAdmin || lab.devices.length >= 100}
-                      onClick={() => setModal(true)}
+                      onClick={openAddDevice}
                     >
                       <FiPlus /> Add device
                     </button>
                   </div>
-                  <div className="stats">
+                  <DashboardTabs
+                    tabs={overviewTabs}
+                    selected={overviewTab}
+                    label="Overview sections"
+                  />
+                  <div className="stats dashboard-panel" hidden={overviewTab !== 'overview'}>
                     <div>
                       <span>
                         <FiCpu /> Devices on bench
@@ -1119,7 +1173,7 @@ export default function Workbench() {
                       </strong>
                     </div>
                   </div>
-                  <div className="bench-banner">
+                  <div className="bench-banner dashboard-panel" hidden={overviewTab === 'activity'}>
                     <span className="banner-icon">
                       <FiRadio />
                     </span>
@@ -1149,7 +1203,10 @@ export default function Workbench() {
                       )}
                     </button>
                   </div>
-                  <div className="workspace-grid">
+                  <div
+                    className="workspace-grid dashboard-panel"
+                    hidden={overviewTab === 'activity'}
+                  >
                     <div>
                       <div className="section-heading">
                         <h2>
@@ -1164,7 +1221,9 @@ export default function Workbench() {
                     </div>
                     {inspector}
                   </div>
-                  {logPanel()}
+                  <div className="dashboard-panel" hidden={overviewTab === 'bench'}>
+                    {logPanel()}
+                  </div>
                 </>
               }
             />
@@ -1181,12 +1240,17 @@ export default function Workbench() {
                     <button
                       className="button primary"
                       disabled={!canAdmin || lab.devices.length >= 100}
-                      onClick={() => setModal(true)}
+                      onClick={openAddDevice}
                     >
                       <FiPlus /> Add device
                     </button>
                   </div>
-                  <div className="toolbar">
+                  <DashboardTabs
+                    tabs={deviceTabs}
+                    selected={deviceTab}
+                    label="Device bench sections"
+                  />
+                  <div className="toolbar dashboard-panel" hidden={deviceTab === 'inspector'}>
                     <label className="search">
                       <FiSearch />
                       <input
@@ -1206,9 +1270,29 @@ export default function Workbench() {
                       <FiLink /> Connect all
                     </button>
                   </div>
-                  <div className="workspace-grid">
-                    <div>{deviceCards(true)}</div>
-                    {inspector}
+                  <div className={deviceTab === 'overview' ? 'workspace-grid' : undefined}>
+                    <div className="dashboard-panel" hidden={deviceTab === 'inspector'}>
+                      {deviceCards(true)}
+                    </div>
+                    <div className="dashboard-panel" hidden={deviceTab === 'devices'}>
+                      {deviceTab === 'inspector' && (
+                        <label className="dashboard-selection">
+                          Device to inspect
+                          <select
+                            value={selected}
+                            onChange={(event) => setSelected(event.target.value)}
+                          >
+                            {!lab.devices.length && <option value="">No devices available</option>}
+                            {lab.devices.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {inspector}
+                    </div>
                   </div>
                 </>
               }
@@ -1263,12 +1347,22 @@ export default function Workbench() {
                       </p>
                     </div>
                   </div>
-                  <div className="workspace-grid">
-                    <div>
-                      {runner}
-                      {logPanel()}
+                  <DashboardTabs tabs={benchTabs} selected={benchTab} label="Test bench sections" />
+                  <div className={benchTab === 'overview' ? 'workspace-grid' : undefined}>
+                    <div className="dashboard-panel" hidden={benchTab === 'device'}>
+                      <div className="dashboard-panel" hidden={benchTab === 'activity'}>
+                        {runner}
+                      </div>
+                      <div className="dashboard-panel" hidden={benchTab === 'run'}>
+                        {logPanel()}
+                      </div>
                     </div>
-                    {inspector}
+                    <div
+                      className="dashboard-panel"
+                      hidden={benchTab !== 'overview' && benchTab !== 'device'}
+                    >
+                      {inspector}
+                    </div>
                   </div>
                 </>
               }
@@ -1303,53 +1397,93 @@ export default function Workbench() {
                       </p>
                     </div>
                   </div>
-                  {history}
-                  {currentRun && (
-                    <ResultAnalysis
-                      key={currentRun.id}
-                      run={currentRun}
-                      lab={lab}
-                      canMark={
-                        canOperate &&
-                        !busy &&
-                        !activeRun &&
-                        !lab.suiteRuns?.some((r) => r.status === 'running') &&
-                        (!serverMode || serverReady)
-                      }
-                      onInspect={setViewRun}
-                      onBaseline={(run, enabled) => {
-                        if (serverMode)
-                          void serverAction(`/runs/${run.id}/baseline`, 'POST', { enabled });
-                        else {
-                          update((state) =>
-                            record(
-                              markBaseline(state, run.id, enabled),
-                              `${enabled ? 'Marked' : 'Cleared'} baseline for ${run.deviceName}: ${
-                                run.plan
-                              }.`,
-                              'info',
-                              run.deviceId,
-                              run.id,
-                            ),
-                          );
-                          announce(enabled ? 'Known-good baseline saved.' : 'Baseline cleared.');
+                  <DashboardTabs tabs={resultTabs} selected={resultTab} label="Results sections" />
+                  <div
+                    className="dashboard-panel"
+                    hidden={resultTab === 'analysis' || resultTab === 'report'}
+                  >
+                    {history}
+                  </div>
+                  {(resultTab === 'analysis' || resultTab === 'report') && currentRun && (
+                    <label className="dashboard-selection">
+                      Result to inspect
+                      <select
+                        value={currentRun.id}
+                        onChange={(event) => setViewRun(event.target.value)}
+                      >
+                        {[
+                          ...lab.runs,
+                          ...(!lab.runs.some((run) => run.id === currentRun.id)
+                            ? [currentRun]
+                            : []),
+                        ].map((run) => (
+                          <option key={run.id} value={run.id}>
+                            {run.deviceName} · {run.plan} ·{' '}
+                            {new Date(run.startedAt).toLocaleString()}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {(resultTab === 'analysis' || resultTab === 'report') && !currentRun && (
+                    <p>Run a test to see its results here.</p>
+                  )}
+                  <div
+                    className="dashboard-panel"
+                    hidden={resultTab !== 'overview' && resultTab !== 'analysis'}
+                  >
+                    {currentRun && (
+                      <ResultAnalysis
+                        key={currentRun.id}
+                        run={currentRun}
+                        lab={lab}
+                        canMark={
+                          canOperate &&
+                          !busy &&
+                          !activeRun &&
+                          !lab.suiteRuns?.some((r) => r.status === 'running') &&
+                          (!serverMode || serverReady)
                         }
-                      }}
-                    />
-                  )}
-                  {currentRun && (
-                    <RunReport
-                      run={currentRun}
-                      lab={lab}
-                      enabled={canOperate && !busy && !activeRun && (!serverMode || serverReady)}
-                      onExport={() => download('hardware-tester-run.json', currentRun)}
-                      onLogs={() => {
-                        setLogRun(currentRun.id);
-                        navigate('/logs');
-                      }}
-                      onRerun={(target, id) => start(target, id)}
-                    />
-                  )}
+                        onInspect={setViewRun}
+                        onBaseline={(run, enabled) => {
+                          if (serverMode)
+                            void serverAction(`/runs/${run.id}/baseline`, 'POST', { enabled });
+                          else {
+                            update((state) =>
+                              record(
+                                markBaseline(state, run.id, enabled),
+                                `${enabled ? 'Marked' : 'Cleared'} baseline for ${
+                                  run.deviceName
+                                }: ${run.plan}.`,
+                                'info',
+                                run.deviceId,
+                                run.id,
+                              ),
+                            );
+                            announce(enabled ? 'Known-good baseline saved.' : 'Baseline cleared.');
+                          }
+                        }}
+                      />
+                    )}
+                  </div>
+                  <div
+                    className="dashboard-panel"
+                    hidden={resultTab !== 'overview' && resultTab !== 'report'}
+                  >
+                    {currentRun && (
+                      <RunReport
+                        run={currentRun}
+                        lab={lab}
+                        enabled={canOperate && !busy && !activeRun && (!serverMode || serverReady)}
+                        onExport={() => download('hardware-tester-run.json', currentRun)}
+                        onLogs={() => {
+                          setLogRun(currentRun.id);
+                          navigate('/logs');
+                        }}
+                        onRerun={(target, id) => start(target, id)}
+                      />
+                    )}
+                  </div>
                 </>
               }
             />
@@ -1400,6 +1534,19 @@ export default function Workbench() {
               }
             />
             <Route
+              path="/ai-tooling"
+              element={
+                <AiTooling
+                  lab={lab}
+                  connected={serverMode && serverReady}
+                  canOperate={canOperate}
+                  canAdmin={canAdmin}
+                  busy={busy}
+                  action={serverAction}
+                />
+              }
+            />
+            <Route
               path="/settings"
               element={
                 <>
@@ -1410,174 +1557,228 @@ export default function Workbench() {
                       <p>A self-contained environment for developing your hardware test flows.</p>
                     </div>
                   </div>
-                  <section className="panel settings-panel">
-                    <h2>Account and permissions</h2>
-                    {session?.enabled ? (
-                      session.user ? (
-                        <>
-                          <p>
-                            Signed in as <strong>{session.user.username}</strong> ·{' '}
-                            {session.user.role}
-                          </p>
-                          <button
-                            className="button secondary"
-                            onClick={async () => {
-                              try {
-                                await authRequest('/logout', 'POST', {});
-                                if (serverMode)
-                                  setLab({ version: 1, devices: [], runs: [], logs: [] });
-                                revisionRef.current = -1;
-                                await refreshSession();
-                              } catch (e) {
-                                announce(e instanceof Error ? e.message : 'Sign out failed.');
-                              }
-                            }}
-                          >
-                            Sign out
-                          </button>
-                        </>
+                  <DashboardTabs
+                    tabs={settingsTabs}
+                    selected={settingsTab}
+                    label="Lab settings sections"
+                  />
+                  <section
+                    className="panel settings-panel dashboard-panel"
+                    hidden={settingsTab === 'hardware'}
+                  >
+                    <div
+                      className="dashboard-panel"
+                      hidden={settingsTab !== 'overview' && settingsTab !== 'account'}
+                    >
+                      <h2>Account and permissions</h2>
+                      {session?.enabled ? (
+                        session.user ? (
+                          <>
+                            <p>
+                              Signed in as <strong>{session.user.username}</strong> ·{' '}
+                              {session.user.role}
+                            </p>
+                            <button
+                              className="button secondary"
+                              onClick={async () => {
+                                try {
+                                  await authRequest('/logout', 'POST', {});
+                                  if (serverMode)
+                                    setLab({ version: 1, devices: [], runs: [], logs: [] });
+                                  revisionRef.current = -1;
+                                  await refreshSession();
+                                } catch (e) {
+                                  announce(e instanceof Error ? e.message : 'Sign out failed.');
+                                }
+                              }}
+                            >
+                              Sign out
+                            </button>
+                          </>
+                        ) : (
+                          <SignIn session={session} onSession={setSession} />
+                        )
                       ) : (
-                        <SignIn session={session} onSession={setSession} />
-                      )
-                    ) : (
-                      <p>
-                        Local development mode: account enforcement is disabled on this backend.
-                      </p>
-                    )}
-                    <h2>Execution engine</h2>
-                    <p>
-                      Browser mode keeps a private local bench. Flask mode uses shared SQLite state
-                      and continues tests when you close or reload a tab. Each workspace is
-                      separate.
-                    </p>
-                    <label>
-                      Backend API token (optional)
-                      <input
-                        type="password"
-                        value={apiToken}
-                        onChange={(e) => {
-                          setApiToken(e.target.value);
-                          sessionStorage.setItem('hardware-tester.api-token', e.target.value);
-                        }}
-                        autoComplete="off"
-                      />
-                    </label>
-                    <div className="inline" style={{ marginTop: 16 }}>
-                      <button
-                        className="button secondary"
-                        disabled={serverMode || !!activeRun || busy}
-                        onClick={() => chooseEngine(true)}
-                      >
-                        Connect Flask backend
-                      </button>
-                      <button
-                        className="button secondary"
-                        disabled={!serverMode || !!activeRun || busy}
-                        onClick={() => chooseEngine(false)}
-                      >
-                        Use browser simulator
-                      </button>
-                      <Status
-                        value={serverMode ? (serverReady ? 'connected' : 'offline') : 'offline'}
-                      />
+                        <p>
+                          Local development mode: account enforcement is disabled on this backend.
+                        </p>
+                      )}
                     </div>
-                    <h2>Simulation engine</h2>
-                    <p>
-                      Simulated MQTT, Serial, and USB devices run in the selected engine. Real
-                      serial and MQTT adapters are available in Flask mode when the backend
-                      explicitly enables hardware.
-                    </p>
-                    <dl>
-                      <div>
-                        <dt>Persistence</dt>
-                        <dd>
-                          {serverMode
-                            ? 'Device configurations, runs, and logs are stored in SQLite on the server.'
-                            : 'Device configurations and the last 100 test runs stay in this browser.'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Reconnect behavior</dt>
-                        <dd>
-                          {serverMode
-                            ? 'Tests survive tab reloads. Server restarts cancel interrupted tests and disconnect transports.'
-                            : 'Devices disconnect on reload; interrupted tests are marked cancelled.'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Fault profiles</dt>
-                        <dd>Transport timeout and out-of-range telemetry.</dd>
-                      </div>
-                    </dl>
-                    <h2>Workspace data</h2>
-                    <p>
-                      {serverMode
-                        ? 'Use Backup & restore below to save a portable archive before resetting. '
-                        : 'Export a browser snapshot before resetting. '}
-                      Reset removes devices, peripherals, history, and logs. Saved server libraries
-                      remain.
-                    </p>
-                    <div className="inline">
-                      {!serverMode && (
+                    <div
+                      className="dashboard-panel"
+                      hidden={settingsTab !== 'overview' && settingsTab !== 'engine'}
+                    >
+                      <h2>Execution engine</h2>
+                      <p>
+                        Browser mode keeps a private local bench. Flask mode uses shared SQLite
+                        state and continues tests when you close or reload a tab. Each workspace is
+                        separate.
+                      </p>
+                      <label>
+                        Backend API token (optional)
+                        <input
+                          type="password"
+                          value={apiToken}
+                          onChange={(e) => {
+                            setApiToken(e.target.value);
+                            sessionStorage.setItem('hardware-tester.api-token', e.target.value);
+                          }}
+                          autoComplete="off"
+                        />
+                      </label>
+                      <p>
+                        <NavLink to="/ai-tooling?tool=walkthroughs&guide=llm">
+                          LLM connections and tokens walkthrough
+                        </NavLink>
+                      </p>
+                      <div className="inline" style={{ marginTop: 16 }}>
                         <button
                           className="button secondary"
-                          onClick={() => download('hardware-tester-workspace.json', lab)}
+                          disabled={serverMode || !!activeRun || busy}
+                          onClick={() => chooseEngine(true)}
                         >
-                          <FiDownload /> Export browser snapshot
+                          Connect Flask backend
                         </button>
-                      )}
-                      <button
-                        className="button secondary danger"
-                        disabled={!canAdmin || !!activeRun}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              'Reset the selected workspace? This removes devices, test history, and logs for this workspace.',
-                            )
-                          ) {
-                            if (serverMode) {
-                              void serverAction('/reset');
-                              return;
-                            }
-                            const next = initialState();
-                            update(() => next);
-                            setSelected(next.devices[0].id);
-                            setViewRun('');
-                            announce('Workspace reset.');
-                          }
-                        }}
-                      >
-                        <FiRefreshCw /> Reset workspace
-                      </button>
+                        <button
+                          className="button secondary"
+                          disabled={!serverMode || !!activeRun || busy}
+                          onClick={() => chooseEngine(false)}
+                        >
+                          Use browser simulator
+                        </button>
+                        <Status
+                          value={serverMode ? (serverReady ? 'connected' : 'offline') : 'offline'}
+                        />
+                      </div>
+                      <h2>Simulation engine</h2>
+                      <p>
+                        Simulated MQTT, Serial, and USB devices run in the selected engine. Real
+                        serial and MQTT adapters are available in Flask mode when the backend
+                        explicitly enables hardware.
+                      </p>
+                      <dl>
+                        <div>
+                          <dt>Persistence</dt>
+                          <dd>
+                            {serverMode
+                              ? 'Device configurations, runs, and logs are stored in SQLite on the server.'
+                              : 'Device configurations and the last 100 test runs stay in this browser.'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Reconnect behavior</dt>
+                          <dd>
+                            {serverMode
+                              ? 'Tests survive tab reloads. Server restarts cancel interrupted tests and disconnect transports.'
+                              : 'Devices disconnect on reload; interrupted tests are marked cancelled.'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Fault profiles</dt>
+                          <dd>Transport timeout and out-of-range telemetry.</dd>
+                        </div>
+                      </dl>
                     </div>
-                    <h2>Existing dashboards</h2>
-                    <p>
-                      The original dashboards are retained for reference. Their older API contract
-                      is separate from this workbench backend and still needs migration.
-                    </p>
-                    <a className="text-button" href="/legacy/emulator">
-                      Open original dashboards <FiArrowUpRight />
-                    </a>
+                    <div
+                      className="dashboard-panel"
+                      hidden={settingsTab !== 'overview' && settingsTab !== 'data'}
+                    >
+                      <h2>Workspace data</h2>
+                      <p>
+                        {serverMode
+                          ? 'Use Backup & restore below to save a portable archive before resetting. '
+                          : 'Export a browser snapshot before resetting. '}
+                        Reset removes devices, peripherals, history, and logs. Saved server
+                        libraries remain.
+                      </p>
+                      <div className="inline">
+                        {!serverMode && (
+                          <button
+                            className="button secondary"
+                            onClick={() => download('hardware-tester-workspace.json', lab)}
+                          >
+                            <FiDownload /> Export browser snapshot
+                          </button>
+                        )}
+                        <button
+                          className="button secondary danger"
+                          disabled={!canAdmin || !!activeRun}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                'Reset the selected workspace? This removes devices, test history, and logs for this workspace.',
+                              )
+                            ) {
+                              if (serverMode) {
+                                void serverAction('/reset');
+                                return;
+                              }
+                              const next = initialState();
+                              update(() => next);
+                              setSelected(next.devices[0].id);
+                              setViewRun('');
+                              announce('Workspace reset.');
+                            }
+                          }}
+                        >
+                          <FiRefreshCw /> Reset workspace
+                        </button>
+                      </div>
+                    </div>
+                    <div
+                      className="dashboard-panel"
+                      hidden={settingsTab !== 'overview' && settingsTab !== 'about'}
+                    >
+                      <h2>Existing dashboards</h2>
+                      <p>
+                        The original dashboards are retained for reference. Their older API contract
+                        is separate from this workbench backend and still needs migration.
+                      </p>
+                      <a className="text-button" href="/legacy/emulator">
+                        Open original dashboards <FiArrowUpRight />
+                      </a>
+                    </div>
                   </section>
-                  <WorkspaceBackup
-                    serverMode={serverMode}
-                    canAdmin={canAdmin}
-                    enabled={
-                      serverReady &&
-                      !busy &&
-                      !activeRun &&
-                      !lab.suiteRuns?.some((r) => r.status === 'running')
-                    }
-                    revision={lab.archiveRevision ?? lab.revision ?? 0}
-                    action={serverAction}
-                  />
-                  <BuildInfo />
-                  {session?.user?.role === 'admin' && (
-                    <UserManagement
-                      currentUserId={session.user.id}
-                      onChange={() => void refreshSession()}
+                  <div
+                    className="dashboard-panel"
+                    hidden={settingsTab !== 'overview' && settingsTab !== 'hardware'}
+                  >
+                    <HardwarePreferences />
+                  </div>
+                  <div
+                    className="dashboard-panel"
+                    hidden={settingsTab !== 'overview' && settingsTab !== 'data'}
+                  >
+                    <WorkspaceBackup
+                      serverMode={serverMode}
+                      canAdmin={canAdmin}
+                      enabled={
+                        serverReady &&
+                        !busy &&
+                        !activeRun &&
+                        !lab.suiteRuns?.some((r) => r.status === 'running')
+                      }
+                      revision={lab.archiveRevision ?? lab.revision ?? 0}
+                      action={serverAction}
                     />
-                  )}
+                  </div>
+                  <div
+                    className="dashboard-panel"
+                    hidden={settingsTab !== 'overview' && settingsTab !== 'about'}
+                  >
+                    <BuildInfo />
+                  </div>
+                  <div
+                    className="dashboard-panel"
+                    hidden={settingsTab !== 'overview' && settingsTab !== 'account'}
+                  >
+                    {session?.user?.role === 'admin' && (
+                      <UserManagement
+                        currentUserId={session.user.id}
+                        onChange={() => void refreshSession()}
+                      />
+                    )}
+                  </div>
                 </>
               }
             />

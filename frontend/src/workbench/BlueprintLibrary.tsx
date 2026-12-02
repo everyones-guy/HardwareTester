@@ -3,6 +3,14 @@ import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Blueprint, ServerResponse } from './backend';
 import { LabState } from './simulator';
+import DashboardTabs, { useDashboardTab } from './DashboardTabs';
+
+const blueprintTabs = [
+  ['overview', 'Overview'],
+  ['build', 'Import & capture'],
+  ['saved', 'Saved blueprints'],
+  ['peripherals', 'Peripherals'],
+] as const;
 
 export default function BlueprintLibrary({
   lab,
@@ -13,6 +21,7 @@ export default function BlueprintLibrary({
   enabled: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
 }) {
+  const { tab } = useDashboardTab(blueprintTabs);
   const [source, setSource] = useState('');
   const [preview, setPreview] = useState<Blueprint>();
   const [revealId, setRevealId] = useState('');
@@ -55,6 +64,7 @@ export default function BlueprintLibrary({
           <p>Reuse controller configurations and attach peripheral settings to your bench.</p>
         </div>
       </div>
+      <DashboardTabs tabs={blueprintTabs} selected={tab} label="Blueprint sections" />
       {!enabled && (
         <p className="backend-warning">
           This library uses Flask persistence.{' '}
@@ -67,8 +77,11 @@ export default function BlueprintLibrary({
           {error}
         </p>
       )}
-      <div className="blueprint-management-grid">
-        <section className="panel settings-panel">
+      <div className={tab === 'overview' ? 'blueprint-management-grid' : undefined}>
+        <section
+          className="panel settings-panel dashboard-panel"
+          hidden={tab !== 'overview' && tab !== 'build'}
+        >
           <h2>Import controller blueprint</h2>
           <p>
             Supports your original peripherals and controller.peripherals formats, plus exported
@@ -170,22 +183,29 @@ export default function BlueprintLibrary({
             Save current bench
           </button>
         </section>
-        <SavedBlueprintLibrary
-          blueprints={lab.blueprints ?? []}
-          enabled={enabled}
-          revealId={revealId}
-          revealVersion={revealVersion}
-          onApply={(b) => void action(`/blueprints/${b.id}/apply`)}
-          onExport={exportBlueprint}
-          onDelete={(b) => {
-            if (
-              confirm(`Delete saved blueprint ${b.name}? Devices already added stay on the bench.`)
-            )
-              void action(`/blueprints/${b.id}`, 'DELETE');
-          }}
-        />
+        <div className="dashboard-panel" hidden={tab !== 'overview' && tab !== 'saved'}>
+          <SavedBlueprintLibrary
+            blueprints={lab.blueprints ?? []}
+            enabled={enabled}
+            revealId={revealId}
+            revealVersion={revealVersion}
+            onApply={(b) => void action(`/blueprints/${b.id}/apply`)}
+            onExport={exportBlueprint}
+            onDelete={(b) => {
+              if (
+                confirm(
+                  `Delete saved blueprint ${b.name}? Devices already added stay on the bench.`,
+                )
+              )
+                void action(`/blueprints/${b.id}`, 'DELETE');
+            }}
+          />
+        </div>
       </div>
-      <section className="panel settings-panel">
+      <section
+        className="panel settings-panel dashboard-panel"
+        hidden={tab !== 'overview' && tab !== 'peripherals'}
+      >
         <h2>Peripheral settings</h2>
         <p>
           The original peripheral service now manages these records. Thresholds are used by Flask

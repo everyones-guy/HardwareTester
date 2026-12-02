@@ -1,0 +1,139 @@
+.dashboard-tabs {
+  --tab-inline: 0.8rem;
+  --tab-block: 0.55rem;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.dashboard-tabs.compact {
+  --tab-inline: 0.58rem;
+  --tab-block: 0.38rem;
+}
+
+.dashboard-tab-row,
+.dashboard-tab-sizing {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dashboard-tab-row {
+  position: relative;
+  min-width: 0;
+}
+
+.dashboard-tabs .dashboard-tab {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0.3rem;
+  padding: var(--tab-block) var(--tab-inline);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: white;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.dashboard-tabs .dashboard-tab[aria-current='page'],
+.dashboard-tabs .dashboard-tab[data-selected='true'] {
+  border-color: var(--green);
+  background: var(--soft);
+  color: var(--green);
+}
+
+.dashboard-tab-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.dashboard-tab-row > .dashboard-tab-menu {
+  position: static;
+}
+
+.dashboard-tab-menu summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.dashboard-tab-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.dashboard-tab-popover {
+  position: absolute;
+  inset: calc(100% + 0.3rem) auto auto 0;
+  z-index: 12;
+  display: grid;
+  gap: 0.4rem;
+  min-width: 11rem;
+  width: max-content;
+  max-width: min(17rem, calc(100vw - 2rem));
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: white;
+  box-shadow: 0 8px 20px #172b3023;
+}
+
+.dashboard-tab-popover {
+  inset-inline: auto 0;
+}
+
+@media (max-width: 500px) {
+  .dashboard-tab-row .dashboard-tab-popover {
+    inset-inline: 0 auto;
+  }
+}
+
+.dashboard-tab-popover .dashboard-tab {
+  white-space: normal;
+}
+
+.dashboard-tab-preferences small {
+  color: #4a6362;
+  white-space: normal;
+}
+
+.dashboard-tab-preferences label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.workbench .dashboard-tab-preferences input[type='checkbox'] {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.dashboard-tab-sizing {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.dashboard-panel[hidden] {
+  display: none !important;
+}
+
+.dashboard-selection {
+  display: block;
+  max-width: 32rem;
+  margin: 0 0 1rem;
+}

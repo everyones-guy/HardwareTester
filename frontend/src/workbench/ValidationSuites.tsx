@@ -5,6 +5,14 @@ import { FiCheck, FiChevronDown, FiPlus, FiPlay, FiSquare, FiX } from 'react-ico
 import { LabState, planNames, profiles, TestRun } from './simulator';
 import { ServerResponse, ValidationSuite, SuiteCase, SuiteRun } from './backend';
 import './validation-suites.css';
+import DashboardTabs, { useDashboardTab } from './DashboardTabs';
+
+const suiteTabs = [
+  ['overview', 'Overview'],
+  ['run', 'Run a suite'],
+  ['library', 'Suite library'],
+  ['reports', 'Reports'],
+] as const;
 
 const starter = (): SuiteCase[] => [
   { name: 'Healthy baseline', scenarioId: 'preset-healthy', expected: ['passed'] },
@@ -34,6 +42,7 @@ export default function ValidationSuites({
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
   onReport: (run: TestRun) => void;
 }) {
+  const { tab, show } = useDashboardTab(suiteTabs);
   const [name, setName] = useState('Connection validation');
   const [description, setDescription] = useState('');
   const [kind, setKind] = useState<ValidationSuite['kind']>('temperature');
@@ -129,13 +138,18 @@ export default function ValidationSuites({
           <p>Run repeatable simulation cases and check that your test detects what it should.</p>
         </div>
       </div>
+      <DashboardTabs tabs={suiteTabs} selected={tab} label="Validation suite sections" />
       {!serverMode && (
         <p className="backend-warning">
           Suites run on Flask and keep their progress when you leave this page.{' '}
           <NavLink to="/settings">Connect the shared workspace</NavLink>.
         </p>
       )}
-      <section className="panel suite-console" aria-label="Suite runner">
+      <section
+        className="panel suite-console dashboard-panel"
+        aria-label="Suite runner"
+        hidden={tab !== 'overview' && tab !== 'run'}
+      >
         <div className="panel-heading">
           <div>
             <span className="eyebrow">VALIDATION SEQUENCER</span>
@@ -209,7 +223,11 @@ export default function ValidationSuites({
         </p>
       </section>
       {report && (
-        <section className="panel suite-report" aria-label="Validation suite report">
+        <section
+          className="panel suite-report dashboard-panel"
+          aria-label="Validation suite report"
+          hidden={tab === 'library'}
+        >
           <div className="panel-heading">
             <div>
               <span className="eyebrow">EXPECTED / ACTUAL</span>
@@ -287,8 +305,14 @@ export default function ValidationSuites({
           )}
         </section>
       )}
-      <div className="suite-management-grid">
-        <section className="panel settings-panel" aria-label="Suite editor">
+      <div
+        className={tab === 'overview' || tab === 'library' ? 'suite-management-grid' : undefined}
+      >
+        <section
+          className="panel settings-panel dashboard-panel"
+          aria-label="Suite editor"
+          hidden={tab !== 'overview' && tab !== 'library'}
+        >
           <span className="eyebrow">DEFINE EXPECTATIONS</span>
           <div className="suite-editor-heading">
             <h2 ref={heading} tabIndex={-1}>
@@ -592,25 +616,29 @@ export default function ValidationSuites({
           )}
         </section>
         <div className="suite-library-column">
-          <SavedSuiteLibrary
-            lab={lab}
-            enabled={idle}
-            canAdmin={canAdmin}
-            revealId={revealId}
-            revealVersion={revealVersion}
-            onSelect={(s) => {
-              setSelected(s.id);
-              setTarget('');
-            }}
-            onEdit={edit}
-            onDelete={(s) => {
-              if (confirm(`Delete suite ${s.name}? Saved reports keep their snapshots.`))
-                void action(`/validation-suites/${s.id}`, 'DELETE', { version: s.version });
-            }}
-          />
+          <div className="dashboard-panel" hidden={tab !== 'overview' && tab !== 'library'}>
+            <SavedSuiteLibrary
+              lab={lab}
+              enabled={idle}
+              canAdmin={canAdmin}
+              revealId={revealId}
+              revealVersion={revealVersion}
+              onSelect={(s) => {
+                setSelected(s.id);
+                setTarget('');
+                if (tab === 'library') show('run');
+              }}
+              onEdit={edit}
+              onDelete={(s) => {
+                if (confirm(`Delete suite ${s.name}? Saved reports keep their snapshots.`))
+                  void action(`/validation-suites/${s.id}`, 'DELETE', { version: s.version });
+              }}
+            />
+          </div>
           <section
-            className="panel settings-panel suite-history-panel"
+            className="panel settings-panel suite-history-panel dashboard-panel"
             aria-label="Recent suite runs"
+            hidden={tab !== 'overview' && tab !== 'reports'}
           >
             <h2>Recent suite runs</h2>
             {lab.suiteRuns?.map((r) => (

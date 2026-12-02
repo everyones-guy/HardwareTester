@@ -6,7 +6,7 @@ Hardware Tester connects a React interface to a Python/Flask test engine so you 
 
 **Built by [Gary Will](https://github.com/everyones-guy)** · Systems integration, backend engineering, and automation
 
-[Quick start](QUICKSTART.md) · [Detailed workbench guide](WORKBENCH.md) · [Five-minute walkthrough](#five-minute-project-walkthrough)
+[Quick start](QUICKSTART.md) · [Detailed workbench guide](WORKBENCH.md) · [Five-minute walkthrough](#five-minute-project-walkthrough) · [AI Tooling Phase 1](docs/ai-tooling/PHASE-1.md)
 
 ## See the workbench
 

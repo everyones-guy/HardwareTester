@@ -22,6 +22,9 @@ services:
       LAB_API_TOKEN: "${LAB_API_TOKEN:-}"
       LAB_AUTH_ENABLED: "${LAB_AUTH_ENABLED:-true}"
       LAB_COOKIE_SECURE: "${LAB_COOKIE_SECURE:-false}"
+      LAB_AI_BASE_URL: "${LAB_AI_BASE_URL:-http://host.docker.internal:11434/v1}"
+      LAB_AI_MODEL: "${LAB_AI_MODEL:-}"
+      LAB_AI_API_KEY: "${LAB_AI_API_KEY:-}"
     volumes:
       - lab-data:/data
     restart: unless-stopped

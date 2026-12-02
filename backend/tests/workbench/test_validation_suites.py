@@ -67,6 +67,36 @@ def finish(lab):
     pytest.fail("Suite did not finish")
 
 
+def test_stress_recipe_reports_expected_outcomes_and_restores_simulation(app):
+    lab = app.extensions["lab"]
+    client = app.test_client()
+    device = lab.state["devices"][0]
+    lab.connect(device["id"], True)
+    device.update(fault="timeout", value=26)
+    library = copy.deepcopy(lab.state["validationSuites"])
+    response = client.post(
+        "/api/lab/suite-runs/stress", json={"deviceId": device["id"]}
+    )
+    assert response.status_code == 200
+    finish(lab)
+    report = lab.state["suiteRuns"][0]
+    assert report["id"] == response.json["suiteRunId"]
+    assert report["suite"]["id"] == "simulator-stress"
+    assert report["status"] == "passed" and report["restoration"] == "restored"
+    assert [
+        [a["run"]["status"] for a in case["attempts"]] for case in report["cases"]
+    ] == [["passed"], ["passed"], ["failed"], ["failed", "passed"]]
+    assert device["fault"] == "timeout" and device["value"] == 26
+    assert lab.state["validationSuites"] == library
+
+    for adapter in ("serial", "mqtt"):
+        device["adapter"] = adapter
+        denied = client.post(
+            "/api/lab/suite-runs/stress", json={"deviceId": device["id"]}
+        )
+        assert denied.status_code == 403
+
+
 def test_suite_matches_expected_failures_recovers_and_restores(app):
     identity = create(app)
     lab = app.extensions["lab"]

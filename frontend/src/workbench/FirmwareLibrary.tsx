@@ -1,8 +1,15 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import DashboardTabs, { useDashboardTab } from './DashboardTabs';
 import { fetchFirmwareBinary, workspaceRequest } from './backend';
 import FirmwareInventory, { type InventorySummary } from './FirmwareInventory';
 import './firmware-library.css';
+
+const firmwareTabs = [
+  ['overview', 'Overview'],
+  ['versions', 'Saved versions'],
+  ['upload', 'Upload'],
+] as const;
 
 interface Artifact {
   schemaVersion: number;
@@ -51,6 +58,8 @@ export default function FirmwareLibrary({
   canAdmin: boolean;
   canOperate: boolean;
 }) {
+  const tabs = canAdmin ? firmwareTabs : firmwareTabs.slice(0, 2);
+  const { tab } = useDashboardTab(tabs);
   const [inventories, setInventories] = useState<{ id: string; name: string }[]>([]);
   const [inventoryId, setInventoryId] = useState('');
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
@@ -158,6 +167,7 @@ export default function FirmwareLibrary({
           <p>Inspect firmware files and find candidate releases for a captured board.</p>
         </div>
       </div>
+      <DashboardTabs tabs={tabs} selected={tab} label="Firmware sections" />
       {!serverMode ? (
         <p className="backend-warning">
           <NavLink to="/settings">Connect Flask in workspace settings</NavLink> to access firmware.
@@ -173,7 +183,7 @@ export default function FirmwareLibrary({
           )}
           <div role="status">{status}</div>
           {canAdmin && (
-            <section className="panel settings-panel">
+            <section className="panel settings-panel dashboard-panel" hidden={tab === 'versions'}>
               <h2>Upload firmware</h2>
               <form onSubmit={upload}>
                 <fieldset disabled={pending} className="firmware-fields">
@@ -208,7 +218,7 @@ export default function FirmwareLibrary({
               </form>
             </section>
           )}
-          <section className="panel settings-panel">
+          <section className="panel settings-panel dashboard-panel" hidden={tab === 'upload'}>
             <h2>Saved versions</h2>
             <div className="firmware-fields">
               <label>

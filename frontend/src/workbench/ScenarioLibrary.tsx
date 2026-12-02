@@ -5,6 +5,13 @@ import { NavLink } from 'react-router-dom';
 import { Device, LabState } from './simulator';
 import { ServerResponse } from './backend';
 import './scenarios.css';
+import DashboardTabs, { useDashboardTab } from './DashboardTabs';
+
+const scenarioTabs = [
+  ['overview', 'Overview'],
+  ['editor', 'Scenario editor'],
+  ['saved', 'Saved scenarios'],
+] as const;
 export interface ScenarioFrame {
   behavior: 'healthy' | 'timeout' | 'out-of-range' | 'delay';
   count: number;
@@ -83,7 +90,9 @@ export function ScenarioControls({
               <div className="scenario-progress">
                 <i
                   style={{
-                    width: `${total ? (Math.min(device.scenarioCursor ?? 0, total) / total) * 100 : 0}%`,
+                    width: `${
+                      total ? (Math.min(device.scenarioCursor ?? 0, total) / total) * 100 : 0
+                    }%`,
                   }}
                 />
               </div>
@@ -138,6 +147,7 @@ export default function ScenarioLibrary({
   serverMode: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
 }) {
+  const { tab, show } = useDashboardTab(scenarioTabs);
   const [name, setName] = useState('My recovery scenario');
   const [description, setDescription] = useState('');
   const [frames, setFrames] = useState<ScenarioFrame[]>([
@@ -182,6 +192,7 @@ export default function ScenarioLibrary({
     ) &&
     total <= 200;
   function load(s: Scenario, copy = false) {
+    if (tab === 'saved') show('editor');
     setEditorFocus((previous) => previous + 1);
     setExpanded(new Set());
     setError('');
@@ -220,14 +231,19 @@ export default function ScenarioLibrary({
           <p>Give simulated devices a response sequence you can reproduce.</p>
         </div>
       </div>
+      <DashboardTabs tabs={scenarioTabs} selected={tab} label="Scenario sections" />
       {!serverMode && (
         <p className="backend-warning">
           Saved scenarios use the Flask workspace.{' '}
           <NavLink to="/settings">Connect Flask in Settings</NavLink>.
         </p>
       )}
-      <div className="scenario-management-grid">
-        <section className="panel settings-panel scenario-editor" aria-label="Scenario editor">
+      <div className={tab === 'overview' ? 'scenario-management-grid' : undefined}>
+        <section
+          className="panel settings-panel scenario-editor dashboard-panel"
+          aria-label="Scenario editor"
+          hidden={tab === 'saved'}
+        >
           <h2 ref={editorHeading} tabIndex={-1}>
             {editing ? 'Edit scenario' : 'New scenario'}
           </h2>
@@ -271,7 +287,9 @@ export default function ScenarioLibrary({
           </div>
           {frames.map((f, i) => (
             <article
-              className={`scenario-stage ${expanded.has(i) ? 'expanded' : ''} ${stageErrors[i] ? 'invalid' : ''}`}
+              className={`scenario-stage ${expanded.has(i) ? 'expanded' : ''} ${
+                stageErrors[i] ? 'invalid' : ''
+              }`}
               key={i}
             >
               <button
@@ -456,18 +474,20 @@ export default function ScenarioLibrary({
             />
           </label>
         </section>
-        <SavedScenarioLibrary
-          lab={lab}
-          enabled={enabled}
-          revealId={revealId}
-          revealVersion={revealVersion}
-          onEdit={load}
-          onExport={exportScenario}
-          onDelete={(s) => {
-            if (confirm(`Delete ${s.name}? Applied snapshots remain on their devices.`))
-              void action(`/scenarios/${s.id}`, 'DELETE', { version: s.version });
-          }}
-        />
+        <div className="dashboard-panel" hidden={tab === 'editor'}>
+          <SavedScenarioLibrary
+            lab={lab}
+            enabled={enabled}
+            revealId={revealId}
+            revealVersion={revealVersion}
+            onEdit={load}
+            onExport={exportScenario}
+            onDelete={(s) => {
+              if (confirm(`Delete ${s.name}? Applied snapshots remain on their devices.`))
+                void action(`/scenarios/${s.id}`, 'DELETE', { version: s.version });
+            }}
+          />
+        </div>
       </div>
     </>
   );

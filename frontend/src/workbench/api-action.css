@@ -1,0 +1,45 @@
+.api-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+
+.api-action-tooltip {
+  display: none;
+  position: absolute;
+  z-index: 6;
+  inset: 100% auto auto 0;
+  width: max-content;
+  max-width: min(21rem, calc(100vw - 3rem));
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #34545a;
+  border-radius: 0.55rem;
+  background: #172b30;
+  color: #f2f8f6;
+  box-shadow: 0 8px 15px #172b302e;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.api-action-tooltip code,
+.api-action-tooltip span {
+  display: block;
+}
+
+.api-action-tooltip code {
+  margin-bottom: 0.35rem;
+  color: #9dedce;
+}
+
+.api-action[data-dismissed='false']:focus-within .api-action-tooltip,
+.api-action[data-pinned='true'] .api-action-tooltip {
+  display: block;
+}
+
+@media (hover: hover) {
+  .api-action[data-dismissed='false']:hover .api-action-tooltip {
+    display: block;
+  }
+}

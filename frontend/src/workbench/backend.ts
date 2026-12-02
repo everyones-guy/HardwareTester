@@ -114,9 +114,20 @@ function labAuthorization() {
   return token ? { Authorization: `Bearer ${token}` } : undefined;
 }
 
+export const labApiPath = (path: string) => `/api/lab${path}`;
+export const logReviewPath = '/ai/log-review';
+export const aiSuggestionsPath = '/ai/suggestions';
+export const simulatorStressPath = '/suite-runs/stress';
+
 async function requestLab<T>(path = '', method = 'GET', data?: unknown): Promise<T> {
   const multipart = data instanceof FormData;
-  const response = await fetch(`/api/lab${path}`, {
+  const timeout =
+    multipart || path.startsWith('/workspace/')
+      ? 60000
+      : method === 'POST' && path.startsWith('/ai/')
+        ? 25000
+        : 10000;
+  const response = await fetch(labApiPath(path), {
     method,
     credentials: 'same-origin',
     headers: {
@@ -129,7 +140,7 @@ async function requestLab<T>(path = '', method = 'GET', data?: unknown): Promise
       ...labAuthorization(),
     },
     body: multipart ? data : data === undefined ? undefined : JSON.stringify(data),
-    signal: AbortSignal.timeout(multipart || path.startsWith('/workspace/') ? 60000 : 10000),
+    signal: AbortSignal.timeout(timeout),
   });
   const payload = await response.json().catch(() => {
     throw new Error('Backend returned an invalid response. Check that Flask is running.');
