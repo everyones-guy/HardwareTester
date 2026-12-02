@@ -3,6 +3,14 @@ import { NavLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { SavedPlan, ServerResponse, workspaceRequest } from './backend';
 import type { Device } from './simulator';
 import './ui-catalog.css';
+import DashboardTabs, { useDashboardTab } from './DashboardTabs';
+
+const catalogTabs = [
+  ['overview', 'Overview'],
+  ['catalog', 'Catalog & controls'],
+  ['compare', 'Compare releases'],
+  ['import', 'Import sources'],
+] as const;
 
 const route = '/ui-catalogs';
 
@@ -68,6 +76,8 @@ export default function UiCatalog({
   serverAction,
   start,
 }: Props) {
+  const tabs = canAdmin ? catalogTabs : catalogTabs.slice(0, 3);
+  const { tab } = useDashboardTab(tabs);
   const [parameters] = useSearchParams();
   const requestedCatalog = parameters.get('catalog');
   const [items, setItems] = useState<CatalogItem[]>([]);
@@ -209,6 +219,7 @@ export default function UiCatalog({
           </p>
         </div>
       </div>
+      <DashboardTabs tabs={tabs} selected={tab} label="UISee sections" />
       {!ready ? (
         <p className="backend-warning">
           <NavLink to="/settings">Connect the Flask workspace</NavLink> to use UISee catalogs.
@@ -222,7 +233,10 @@ export default function UiCatalog({
           )}
           {notice && <p role="status">{notice}</p>}
           {canAdmin && (
-            <section className="panel settings-panel">
+            <section
+              className="panel settings-panel dashboard-panel"
+              hidden={tab !== 'overview' && tab !== 'import'}
+            >
               <h2>Import UI sources</h2>
               <form onSubmit={importCatalog}>
                 <fieldset className="ui-catalog-fields" disabled={!editable}>
@@ -241,7 +255,7 @@ export default function UiCatalog({
               </form>
             </section>
           )}
-          <section className="panel settings-panel">
+          <section className="panel settings-panel dashboard-panel" hidden={tab === 'import'}>
             <h2>Saved controls</h2>
             {items.length === 0 ? (
               <p>No catalogs imported.</p>
@@ -320,34 +334,39 @@ export default function UiCatalog({
               </details>
             ) : null}
           </section>
-          {entry && items.length > 1 && (
-            <CatalogComparison
-              key={entry.id}
-              current={entry}
-              others={items.filter((item) => item.id !== entry.id)}
-              perform={perform}
-              pending={pending}
-            />
-          )}
-          {entry && selected && (
-            <ControlPlan
-              key={`${entry.id}:${selected.id}`}
-              entry={entry}
-              control={selected}
-              editable={editable}
-              runnable={canOperate && !benchBusy && !pending}
-              devices={devices}
-              serverAction={serverAction}
-              start={start}
-              perform={perform}
-              onBinding={setEntry}
-              onNavigate={(page) => {
-                setPageId(String(page));
-                setControlId('');
-                setQuery('');
-              }}
-            />
-          )}
+          {tab === 'compare' && items.length < 2 && <p>Import two catalogs to compare releases.</p>}
+          <div className="dashboard-panel" hidden={tab !== 'overview' && tab !== 'compare'}>
+            {entry && items.length > 1 && (
+              <CatalogComparison
+                key={entry.id}
+                current={entry}
+                others={items.filter((item) => item.id !== entry.id)}
+                perform={perform}
+                pending={pending}
+              />
+            )}
+          </div>
+          <div className="dashboard-panel" hidden={tab !== 'overview' && tab !== 'catalog'}>
+            {entry && selected && (
+              <ControlPlan
+                key={`${entry.id}:${selected.id}`}
+                entry={entry}
+                control={selected}
+                editable={editable}
+                runnable={canOperate && !benchBusy && !pending}
+                devices={devices}
+                serverAction={serverAction}
+                start={start}
+                perform={perform}
+                onBinding={setEntry}
+                onNavigate={(page) => {
+                  setPageId(String(page));
+                  setControlId('');
+                  setQuery('');
+                }}
+              />
+            )}
+          </div>
         </div>
       )}
     </>

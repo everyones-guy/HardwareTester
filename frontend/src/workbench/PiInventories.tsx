@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { FiRefreshCw, FiTrash2, FiUpload } from 'react-icons/fi';
 import { NavLink } from 'react-router-dom';
+import ApiAction from './ApiAction';
+import DashboardTabs, { useDashboardTab } from './DashboardTabs';
 import { workspaceRequest } from './backend';
 import './pi-inventories.css';
 
@@ -53,6 +55,12 @@ interface CheckResult {
 }
 
 const inventoryPath = '/pi-inventories';
+const inventoryTabs = [
+  ['overview', 'Overview'],
+  ['captures', 'Captures'],
+  ['drift', 'Compare & provision'],
+  ['checks', 'Inventory checks'],
+] as const;
 const observationNames: Record<string, string> = {
   osId: 'OS ID',
   osVersion: 'OS version',
@@ -113,6 +121,8 @@ function PiProvisioning({
       Date.parse(inventory.capturedAt) <= Date.parse(entry.inventory.capturedAt),
   );
   const path = `${inventoryPath}/${entry.id}`;
+  const driftPath = (baselineId: string) =>
+    `${path}/drift?baselineId=${encodeURIComponent(baselineId)}`;
 
   async function perform(action: () => Promise<void>) {
     setError('');
@@ -187,9 +197,7 @@ function PiProvisioning({
             event.preventDefault();
             setDrift(undefined);
             void perform(async () => {
-              const result = await workspaceRequest<{ items: DriftItem[] }>(
-                `${path}/drift?baselineId=${encodeURIComponent(baseline)}`,
-              );
+              const result = await workspaceRequest<{ items: DriftItem[] }>(driftPath(baseline));
               setDrift(result.items);
             });
           }}
@@ -213,7 +221,13 @@ function PiProvisioning({
                 ))}
               </select>
             </label>
-            <button className="button secondary">Compare captures</button>
+            <ApiAction
+              method="GET"
+              path={driftPath(baseline || 'baseline-id')}
+              description="Compares the current inventory with its baseline and returns changed, unchanged, and unavailable observations."
+            >
+              <button className="button secondary">Compare captures</button>
+            </ApiAction>
           </fieldset>
         </form>
       ) : (
@@ -253,7 +267,13 @@ function PiProvisioning({
                 onChange={() => setPlan(undefined)}
               />
             </label>
-            <button className="button primary">Generate provisioning plan</button>
+            <ApiAction
+              method="POST"
+              path={`${path}/provisioning-plan`}
+              description="Sends the selected manifest as JSON and returns a provisioning plan for this inventory."
+            >
+              <button className="button primary">Generate provisioning plan</button>
+            </ApiAction>
           </fieldset>
           {plan && (
             <p role="status">
@@ -461,6 +481,7 @@ export default function PiInventories({
   canAdmin: boolean;
   canOperate: boolean;
 }) {
+  const { tab } = useDashboardTab(inventoryTabs);
   const [inventories, setInventories] = useState<PiInventory[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -548,6 +569,7 @@ export default function PiInventories({
           <p>Review captured operating system and hardware details and run checks against them.</p>
         </div>
       </div>
+      <DashboardTabs tabs={inventoryTabs} selected={tab} label="Raspberry Pi sections" />
       {!serverMode ? (
         <p className="backend-warning">
           <NavLink to="/settings">Connect Flask in workspace settings</NavLink> to access
@@ -599,38 +621,49 @@ export default function PiInventories({
                 <p>No saved inventories.</p>
               )}
               {canAdmin && (
-                <form className="pi-import" onSubmit={importInventory}>
-                  <h3>Import a capture</h3>
-                  <p>Choose the JSON file produced by the Raspberry Pi inventory collector.</p>
-                  <fieldset disabled={!enabled} aria-label="Import inventory">
-                    <label>
-                      Inventory name
-                      <input
-                        required
-                        name="name"
-                        maxLength={80}
-                        placeholder="Ecolab test controller"
-                      />
-                    </label>
-                    <label>
-                      Inventory JSON file
-                      <input
-                        required
-                        name="inventory"
-                        type="file"
-                        accept=".json,application/json"
-                      />
-                    </label>
-                    <button className="button primary">
-                      <FiUpload /> Import inventory
-                    </button>
-                  </fieldset>
-                </form>
+                <div className="dashboard-panel" hidden={tab !== 'overview' && tab !== 'captures'}>
+                  <form className="pi-import" onSubmit={importInventory}>
+                    <h3>Import a capture</h3>
+                    <p>Choose the JSON file produced by the Raspberry Pi inventory collector.</p>
+                    <fieldset disabled={!enabled} aria-label="Import inventory">
+                      <label>
+                        Inventory name
+                        <input
+                          required
+                          name="name"
+                          maxLength={80}
+                          placeholder="Ecolab test controller"
+                        />
+                      </label>
+                      <label>
+                        Inventory JSON file
+                        <input
+                          required
+                          name="inventory"
+                          type="file"
+                          accept=".json,application/json"
+                        />
+                      </label>
+                      <ApiAction
+                        method="POST"
+                        path={inventoryPath}
+                        description="Sends the inventory name and parsed capture JSON. The response includes the updated inventory list."
+                      >
+                        <button className="button primary">
+                          <FiUpload /> Import inventory
+                        </button>
+                      </ApiAction>
+                    </fieldset>
+                  </form>
+                </div>
               )}
             </section>
             {entry && (
               <div>
-                <section className="panel settings-panel pi-panel">
+                <section
+                  className="panel settings-panel pi-panel dashboard-panel"
+                  hidden={tab !== 'overview' && tab !== 'captures'}
+                >
                   <div className="pi-panel-heading">
                     <h2>{entry.name}</h2>
                     {canAdmin && (
@@ -675,37 +708,41 @@ export default function PiInventories({
                     ))}
                   </dl>
                 </section>
-                <PiProvisioning
-                  key={`provisioning-${entry.id}`}
-                  entry={entry}
-                  inventories={inventories}
-                  enabled={enabled}
-                  canOperate={canOperate}
-                />
-                {!canOperate && <p>An operator or administrator can run inventory checks.</p>}
-                <InventoryChecks
-                  key={entry.id}
-                  entry={entry}
-                  enabled={enabled && canOperate}
-                  results={report?.id === entry.id ? report.checks : []}
-                  runChecks={(checkIds, customChecks) => {
-                    setReport(undefined);
-                    void perform(async () => {
-                      const { checks } = await workspaceRequest<{ checks: CheckResult[] }>(
-                        `${inventoryPath}/${entry.id}/checks`,
-                        'POST',
-                        {
-                          checkIds,
-                          customChecks: customChecks.map(({ field, value }) => ({
-                            field,
-                            value: value.trim(),
-                          })),
-                        },
-                      );
-                      setReport({ id: entry.id, checks });
-                    });
-                  }}
-                />
+                <div className="dashboard-panel" hidden={tab !== 'overview' && tab !== 'drift'}>
+                  <PiProvisioning
+                    key={`provisioning-${entry.id}`}
+                    entry={entry}
+                    inventories={inventories}
+                    enabled={enabled}
+                    canOperate={canOperate}
+                  />
+                </div>
+                <div className="dashboard-panel" hidden={tab !== 'overview' && tab !== 'checks'}>
+                  {!canOperate && <p>An operator or administrator can run inventory checks.</p>}
+                  <InventoryChecks
+                    key={entry.id}
+                    entry={entry}
+                    enabled={enabled && canOperate}
+                    results={report?.id === entry.id ? report.checks : []}
+                    runChecks={(checkIds, customChecks) => {
+                      setReport(undefined);
+                      void perform(async () => {
+                        const { checks } = await workspaceRequest<{ checks: CheckResult[] }>(
+                          `${inventoryPath}/${entry.id}/checks`,
+                          'POST',
+                          {
+                            checkIds,
+                            customChecks: customChecks.map(({ field, value }) => ({
+                              field,
+                              value: value.trim(),
+                            })),
+                          },
+                        );
+                        setReport({ id: entry.id, checks });
+                      });
+                    }}
+                  />
+                </div>
               </div>
             )}
           </div>

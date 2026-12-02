@@ -1,0 +1,130 @@
+.ai-tooling-guide-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ai-tooling-guide-list a[aria-current='true'] {
+  border-color: var(--green);
+  background: var(--soft);
+  color: var(--green);
+}
+
+.ai-tooling-config {
+  overflow-x: auto;
+  padding: 0.75rem;
+  border-radius: 0.45rem;
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.ai-tooling-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem;
+}
+
+.ai-tooling-fixtures {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.ai-tooling-fixtures caption {
+  text-align: left;
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+}
+
+.ai-tooling-fixtures td,
+.ai-tooling-fixtures th {
+  padding: 0.4rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.ai-tooling-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.ai-tooling-panel label {
+  display: block;
+}
+
+.ai-tooling-panel label select {
+  display: block;
+  max-width: 100%;
+  margin: 0.35rem 0 0;
+}
+
+.ai-tooling-panel .ai-tooling-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink);
+}
+
+.ai-tooling-panel .ai-tooling-toggle input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.ai-tooling-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.ai-tooling-panel p a {
+  color: var(--green);
+  text-decoration: underline;
+}
+
+.ai-tooling-results {
+  margin-top: 1rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+}
+
+.ai-tooling-results ul {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.ai-tooling-results button + ul,
+.ai-tooling-results .api-action + ul {
+  margin-top: 0.7rem;
+}
+
+.ai-tooling-results li {
+  padding: 0.55rem 0.65rem;
+  background: var(--soft);
+  border-radius: 0.45rem;
+  overflow-wrap: anywhere;
+}
+
+.ai-tooling-results li p {
+  margin: 0.18rem 0;
+  color: var(--ink);
+}
+
+.ai-tooling-results small,
+.ai-tooling-results .ai-tooling-reason {
+  color: #4a6362;
+}
+
+@media (max-width: 1020px) {
+  .ai-tooling-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -258,6 +258,10 @@ def required_role(path, method):
             "/api/lab/system-runs",
             "/api/lab/runs/cancel",
             "/api/lab/connect-bench",
+            "/api/lab/ai/log-review",
+            "/api/lab/ai/suggestions",
+            "/api/lab/ai/connection-test",
+            "/api/lab/suite-runs/stress",
         )
         or path.endswith("/run")
         or re.fullmatch(r"/api/lab/runs/[^/]+/baseline", path)

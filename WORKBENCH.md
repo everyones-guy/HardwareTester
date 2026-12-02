@@ -50,6 +50,28 @@ The trend chart shows total elapsed milliseconds or a selected step reading over
 
 **View run logs** opens Activity log filtered to the report. Logs support text search, severity, device, run, local date/time bounds, and newest/oldest/errors-first sorting. Export logs exports all matching events in the selected order. Filters combine; clear filters restores the complete retained stream. New server events and simulated run events have structured device/run identifiers. Older events without identifiers remain available in the full stream but cannot be attributed reliably by those filters. The event history retains at most 250 entries.
 
+## AI Tooling
+
+[Phase 1 release notes](docs/ai-tooling/PHASE-1.md) · [Phase roadmap](docs/ai-tooling/ROADMAP.md)
+
+The top tabs open focused views. Choose **Edit tabs** to check the sections you want in the top row. **More** contains unchecked tabs and any tabs that exceed the available width. Each dashboard remembers its tab choices and compact spacing in the current browser. In **Lab settings → Hardware**, the preferred profile and adapter prefill **Hardware setup** and **Add device**. The device form shows Simulation when physical adapters are unavailable.
+
+Hover over **Import inventory**, **Compare captures**, or **Generate provisioning plan** in Raspberry Pi inventories to see the HTTP method and endpoint. Use the nearby information button to open the same help with a keyboard or on a touchscreen.
+
+**Interpret logs and errors** examines the latest 40 workspace events. The default review filters for errors in the browser and adds explanations, including a note when an error belongs to an expected simulator fault. Operators and admins can opt into AI review for the current visit when Flask has a model configured. A review sends the selected log messages and severity levels to that endpoint and pairs each highlight with its original event.
+
+**Create tests** generates a read-only test plan and sample readings at, within, and outside the selected operating limits. Reuse the profile, limits, and seed to regenerate the same fixtures. Download the draft and fixtures as JSON, or save the plan to the Flask Plan library with an admin account. Run the saved plan from Test bench.
+
+**Walkthroughs** covers the Raspberry Pi inventory comparison, simulator failures and logs, synthetic test drafts, and bench setup. Use the links in each guide to open the relevant workbench tool.
+
+**Test suggestions** uses a selected device and its recorded runs to recommend checks. **Hardware setup** provides a checklist for Simulation, Serial, or MQTT and links to Devices and the test builder. With an AI model configured, both tools can ask the model to prioritize the supplied checklist options. The model receives the selected profile and adapter. Test suggestions also sends connection status and counts of recorded outcomes.
+
+Configure Flask with `LAB_AI_MODEL` (the model identifier), `LAB_AI_BASE_URL` (the base URL for a Chat Completions-compatible server that accepts JSON-object responses), and, if needed, `LAB_AI_API_KEY`. The default base URL is `http://127.0.0.1:11434/v1` for native Flask and `http://host.docker.internal:11434/v1` for Docker Desktop. In Compose, set these variables before starting the backend. The AI checkbox becomes available when the model and endpoint are configured.
+
+Open **AI Tooling → Walkthroughs → Connect an LLM and configure tokens** for environment examples and the connection test. Keep the model server's key in Flask's `LAB_AI_API_KEY`. If your Flask workspace requires its own `LAB_API_TOKEN`, enter that value separately in **Lab settings → Engine**. The connection test sends a single JSON prompt through the configured model endpoint.
+
+**Simulator stress test** runs five attempts on a connected simulated device. It covers a baseline, delayed responses, invalid readings, timeout, and recovery. The existing validation runner records each attempt and restores the simulator settings after completion or cancellation. Open **Validation suites** to inspect the detailed report.
+
 ## Connection diagnostics
 
 The selected device inspector includes **Test connection** for operators and admins. It reads telemetry through the existing adapter without sending an output command or opening a disconnected transport. Connect the device explicitly first. Checks are blocked while a test is running.

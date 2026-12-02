@@ -1,10 +1,17 @@
 import SavedPlanLibrary from './SavedPlanLibrary';
+import DashboardTabs, { useDashboardTab } from './DashboardTabs';
 import PlanStepRow from './PlanStepRow';
 import './plan-library.css';
 import { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { PlanStep, SavedPlan, ServerResponse } from './backend';
 import { LabState } from './simulator';
+
+const planTabs = [
+  ['overview', 'Overview'],
+  ['editor', 'Plan editor'],
+  ['saved', 'Saved plans'],
+] as const;
 
 const blankStep = (): PlanStep => ({ name: 'Read telemetry', action: 'read', timeout: 2 });
 const actions = {
@@ -38,6 +45,7 @@ export default function TestPlanLibrary({
   enabled: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
 }) {
+  const { tab, show } = useDashboardTab(planTabs);
   const [name, setName] = useState('My health check');
   const [description, setDescription] = useState('');
   const [kind, setKind] = useState<SavedPlan['kind']>('temperature');
@@ -99,6 +107,7 @@ export default function TestPlanLibrary({
     setError('');
   }
   function load(p: SavedPlan, clone = false) {
+    if (tab === 'saved') show('editor');
     setEditorFocus((n) => n + 1);
     setExpanded(new Set());
     setEditing(clone ? undefined : { id: p.id, version: p.version });
@@ -127,6 +136,7 @@ export default function TestPlanLibrary({
           <p>Build repeatable commands and assertions for your devices.</p>
         </div>
       </div>
+      <DashboardTabs tabs={planTabs} selected={tab} label="Test plan sections" />
       {!enabled && (
         <p className="backend-warning">
           Plan changes use the Flask backend and require an idle bench.{' '}
@@ -138,8 +148,12 @@ export default function TestPlanLibrary({
           {error}
         </p>
       )}
-      <div className="plan-management-grid">
-        <section className="panel settings-panel plan-library-panel" aria-label="Test plan editor">
+      <div className={tab === 'overview' ? 'plan-management-grid' : undefined}>
+        <section
+          className="panel settings-panel plan-library-panel dashboard-panel"
+          aria-label="Test plan editor"
+          hidden={tab === 'saved'}
+        >
           <h2 ref={editorHeading} tabIndex={-1}>
             {editing ? 'Edit test plan' : 'New test plan'}
           </h2>
@@ -405,18 +419,20 @@ export default function TestPlanLibrary({
             />
           </label>
         </section>
-        <SavedPlanLibrary
-          plans={lab.testPlans ?? []}
-          enabled={enabled}
-          revealId={revealId}
-          revealVersion={revealVersion}
-          onEdit={load}
-          onExport={exportPlan}
-          onDelete={(p) => {
-            if (confirm(`Delete test plan ${p.name}? Previous results keep their saved plan.`))
-              void action(`/test-plans/${p.id}`, 'DELETE', { version: p.version });
-          }}
-        />
+        <div className="dashboard-panel" hidden={tab === 'editor'}>
+          <SavedPlanLibrary
+            plans={lab.testPlans ?? []}
+            enabled={enabled}
+            revealId={revealId}
+            revealVersion={revealVersion}
+            onEdit={load}
+            onExport={exportPlan}
+            onDelete={(p) => {
+              if (confirm(`Delete test plan ${p.name}? Previous results keep their saved plan.`))
+                void action(`/test-plans/${p.id}`, 'DELETE', { version: p.version });
+            }}
+          />
+        </div>
       </div>
     </>
   );

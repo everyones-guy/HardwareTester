@@ -31,6 +31,9 @@ def create_app(config_name="development", overrides=None, **kwargs):
         == "true",
         LAB_BUILD_ID=os.environ.get("LAB_BUILD_ID", ""),
         LAB_API_TOKEN=os.environ.get("LAB_API_TOKEN", ""),
+        LAB_AI_BASE_URL=os.environ.get("LAB_AI_BASE_URL", "http://127.0.0.1:11434/v1"),
+        LAB_AI_MODEL=os.environ.get("LAB_AI_MODEL", ""),
+        LAB_AI_API_KEY=os.environ.get("LAB_AI_API_KEY", ""),
         LAB_ALLOWED_ORIGINS=os.environ.get(
             "LAB_ALLOWED_ORIGINS",
             "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080",
@@ -74,6 +77,9 @@ def create_app(config_name="development", overrides=None, **kwargs):
     from .pi_inventories import register_pi_inventories
 
     register_pi_inventories(app, lab)
+    from .log_review import AI_ASSISTANCE_PATHS, register_log_review
+
+    register_log_review(app, lab)
     from .firmware_artifacts import (
         FIRMWARE_API,
         FIRMWARE_UPLOAD_LIMIT,
@@ -146,6 +152,7 @@ def create_app(config_name="development", overrides=None, **kwargs):
         if (
             request.path.startswith("/api/lab")
             and request.path != FIRMWARE_API
+            and request.path not in AI_ASSISTANCE_PATHS
             and request.method != "GET"
         ):
             lab.lock.acquire()
