@@ -11,6 +11,7 @@ import UserManagement from './UserDirectory';
 import PiInventories from './PiInventories';
 import AiTooling from './AiTooling';
 import DeviceSetupWizard, { addNewOption, type NewDevice } from './DeviceSetupWizard';
+import DeviceDiscovery from './DeviceDiscovery';
 import DashboardTabs, { useDashboardTab } from './DashboardTabs';
 import HardwarePreferences, { readHardwarePreferences } from './HardwarePreferences';
 import FirmwareLibrary from './FirmwareLibrary';
@@ -78,6 +79,7 @@ const deviceTabs = [
   ['overview', 'Overview'],
   ['devices', 'Devices'],
   ['inspector', 'Inspector'],
+  ['discovery', 'Discover and record'],
 ] as const;
 const benchTabs = [
   ['overview', 'Overview'],
@@ -1265,7 +1267,7 @@ export default function Workbench() {
                     <div>
                       <span className="eyebrow">VIRTUAL HARDWARE</span>
                       <h1>Device bench</h1>
-                      <p>Explore simulated transports and control device behavior.</p>
+                      <p>Set up hardware, review telemetry, and control simulated devices.</p>
                     </div>
                     <button
                       className="button primary"
@@ -1280,7 +1282,28 @@ export default function Workbench() {
                     selected={deviceTab}
                     label="Device bench sections"
                   />
-                  <div className="toolbar dashboard-panel" hidden={deviceTab === 'inspector'}>
+                  <div className="dashboard-panel" hidden={deviceTab !== 'discovery'}>
+                    <DeviceDiscovery
+                      canScan={serverMode && serverReady && canOperate}
+                      canSave={
+                        serverMode && serverReady && canAdmin && !busy && !activeRun && !suiteActive
+                      }
+                      saveUnavailable={
+                        !serverMode || !serverReady
+                          ? 'Connect to the Flask engine to save a scenario.'
+                          : !canAdmin
+                            ? 'An administrator can save this scenario.'
+                            : 'Wait for the bench to be idle before saving.'
+                      }
+                      saveScenario={(data, onError) =>
+                        serverAction('/scenarios', 'POST', data, onError)
+                      }
+                    />
+                  </div>
+                  <div
+                    className="toolbar dashboard-panel"
+                    hidden={deviceTab === 'inspector' || deviceTab === 'discovery'}
+                  >
                     <label className="search">
                       <FiSearch />
                       <input
@@ -1300,7 +1323,10 @@ export default function Workbench() {
                       <FiLink /> Connect all
                     </button>
                   </div>
-                  <div className={deviceTab === 'overview' ? 'workspace-grid' : undefined}>
+                  <div
+                    className={deviceTab === 'overview' ? 'workspace-grid' : undefined}
+                    hidden={deviceTab === 'discovery'}
+                  >
                     <div className="dashboard-panel" hidden={deviceTab === 'inspector'}>
                       {deviceCards(true)}
                     </div>

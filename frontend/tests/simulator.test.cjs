@@ -242,6 +242,11 @@ test('shareable reports retain expectations and evidence without raw connection 
   assert.deepEqual(report.configurationChanges, ['Attached peripherals']);
   assert.doesNotMatch(JSON.stringify(report), /internal-bench|private-topic|private-secret/);
 
+  run.configuration.device.scenario = {
+    name: 'Captured signal',
+    version: 1,
+    frames: [{ behavior: 'reading', count: 1, value: 0, delayMs: 250, endpoint: 'private-topic' }],
+  };
   const suite = suiteEvidenceReport({
     suite: { name: 'Demo validation', version: 2, kind: 'relay' },
     plan: { name: 'Connection & health', version: 1 },
@@ -258,6 +263,9 @@ test('shareable reports retain expectations and evidence without raw connection 
   });
   assert.equal(suite.cases[0].attempts[0].expected, 'failed');
   assert.equal(suite.cases[0].attempts[0].run.outcome, 'passed');
+  assert.deepEqual(suite.cases[0].attempts[0].run.configuration.scenario.frames, [
+    { behavior: 'reading', count: 1, value: 0, delayMs: 250 },
+  ]);
   assert.deepEqual(suite.cases[0].attempts[1], { expected: 'passed', matched: null, run: null });
   assert.doesNotMatch(JSON.stringify(suite), /internal-bench|private-topic|private-secret/);
 });

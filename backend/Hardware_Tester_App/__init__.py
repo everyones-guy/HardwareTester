@@ -62,6 +62,9 @@ def create_app(config_name="development", overrides=None, **kwargs):
 
     with lab.lock:
         register_scenarios(app, lab)
+    from .serial_discovery import register_serial_discovery
+
+    register_serial_discovery(app)
     from .auth import register_auth, required_role
 
     with lab.lock:

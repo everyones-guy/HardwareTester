@@ -76,12 +76,14 @@ class SimulationTransport:
                 raise TransportError("Scenario timeout: no acknowledgement received.")
             if behavior == "out-of-range":
                 return device_profile(d).invalid
-            if behavior == "delay":
-                delay = frame["delayMs"] / 1000
+            delay = frame.get("delayMs", 0) / 1000
+            if delay:
                 timeout = getattr(self, "timeout", 2)
                 time.sleep(min(delay, timeout))
                 if delay > timeout:
                     raise TransportError("Scenario response exceeded its timeout.")
+            if behavior == "reading":
+                return frame["value"]
             return d.get("scenarioOutput", d["value"])
 
         if d["fault"] == "timeout":

@@ -316,6 +316,10 @@
 .scenario-pattern-legend .delay {
   background: #799cb9;
 }
+.scenario-pattern-strip .reading,
+.scenario-pattern-legend .reading {
+  background: #9b85b8;
+}
 .scenario-pattern-legend {
   display: flex;
   gap: 15px;
@@ -472,6 +476,10 @@
 .scenario-stage-number.delay {
   background: #eef3f8;
   color: #6986a1;
+}
+.scenario-stage-number.reading {
+  background: #f1edf7;
+  color: #705794;
 }
 .workbench .scenario-stage .scenario-frame {
   border: 0;

@@ -56,6 +56,8 @@ The trend chart shows total elapsed milliseconds or a selected step reading over
 
 For the device wizard, pressure gauge profile, and contextual creation options, see [Phase 5 guided device setup](docs/ai-tooling/PHASE-5.md).
 
+Use **Devices → Discover and record** to inspect serial port metadata, import a telemetry capture, and save selected values as a simulator scenario. The desktop helper can inventory and record a selected serial stream when the engine runs in Docker. [Phase 6 walkthrough](docs/ai-tooling/PHASE-6.md)
+
 The top tabs open focused views. Choose **Edit tabs** to check the sections you want in the top row. **More** contains unchecked tabs and any tabs that exceed the available width. Each dashboard remembers its tab choices and compact spacing in the current browser. In **Lab settings → Hardware**, the preferred profile and adapter prefill **Hardware setup** and **Add device**. The device form shows Simulation when physical adapters are unavailable.
 
 Hover over **Import inventory**, **Compare captures**, or **Generate provisioning plan** in Raspberry Pi inventories to see the HTTP method and endpoint. Use the nearby information button to open the same help with a keyboard or on a touchscreen.

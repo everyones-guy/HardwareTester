@@ -1,7 +1,7 @@
 """Reusable, deterministic response sequences for simulation transports only."""
 
 import copy
-import math
+import sys
 import uuid
 from flask import jsonify, request
 from .device_profiles import device_profile
@@ -93,8 +93,11 @@ def normalize(data):
             "timeout",
             "out-of-range",
             "delay",
+            "reading",
         ):
-            raise LabError("Choose healthy, timeout, out-of-range, or delay responses.")
+            raise LabError(
+                "Choose healthy, timeout, out-of-range, delay, or recorded reading responses."
+            )
         count = frame.get("count")
         if (
             isinstance(count, bool)
@@ -103,12 +106,23 @@ def normalize(data):
         ):
             raise LabError("Each stage requires 1–100 read attempts.")
         normalized = {"behavior": frame["behavior"], "count": count}
-        if frame["behavior"] == "delay":
+        if frame["behavior"] == "reading":
+            value = frame.get("value")
+            if (
+                type(value) not in (int, float)
+                or not -sys.float_info.max <= value <= sys.float_info.max
+            ):
+                raise LabError(
+                    "A recorded reading must contain a finite numeric value."
+                )
+            normalized["value"] = value
+        if frame["behavior"] == "delay" or (
+            frame["behavior"] == "reading" and "delayMs" in frame
+        ):
             delay = frame.get("delayMs")
             if (
                 isinstance(delay, bool)
                 or not isinstance(delay, (int, float))
-                or not math.isfinite(delay)
                 or not 0 <= delay <= 2000
             ):
                 raise LabError("Response delay must be 0–2000 milliseconds.")

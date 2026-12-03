@@ -125,6 +125,7 @@ export const aiSuggestionsPath = '/ai/suggestions';
 export const aiEvaluationPath = '/ai/evaluation';
 export const aiCasesPath = `${aiEvaluationPath}/cases`;
 export const simulatorStressPath = '/suite-runs/stress';
+export const serialInventoryPath = '/discovery/serial';
 
 export interface AiConfig {
   configured: boolean;
@@ -203,6 +204,10 @@ export interface BackupPreview {
   }[];
 }
 export const workspaceRequest = requestLab;
+
+export function requestSerialInventory() {
+  return requestLab<unknown>(serialInventoryPath);
+}
 
 export async function fetchFirmwareBinary(
   digest: string,

@@ -19,3 +19,7 @@ Run one synthetic log review or suggestion case against the configured endpoint 
 ## Phase 5 · Guided device setup
 
 Create devices, plans, scenarios, and suites from the dropdowns where they’re used. Set up pressure gauges and distinguish the device’s profile from its connection method. Use native serial and MQTT or guide a Bluetooth LE, OBD-II, or HTTP telemetry gateway through MQTT. [Phase 5 walkthrough](PHASE-5.md)
+
+## Phase 6 · Device discovery and telemetry replay
+
+Identify serial interfaces from operating-system metadata. Capture numeric readings from a selected streaming device or import a gateway recording. Review the signal, select a window, and save it as a simulator scenario. [Phase 6 walkthrough](PHASE-6.md)
