@@ -1,11 +1,12 @@
 import SavedSuiteLibrary, { expectedLabel } from './SavedSuiteLibrary';
 import { useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { FiCheck, FiChevronDown, FiPlus, FiPlay, FiSquare, FiX } from 'react-icons/fi';
 import { LabState, planNames, profiles, TestRun } from './simulator';
-import { ServerResponse, ValidationSuite, SuiteCase, SuiteRun } from './backend';
+import { ServerResponse, ValidationSuite, SuiteCase, SuiteDraftSeed, SuiteRun } from './backend';
 import './validation-suites.css';
 import DashboardTabs, { useDashboardTab } from './DashboardTabs';
+import { downloadJson, suiteEvidenceReport } from './reportEvidence';
 
 const suiteTabs = [
   ['overview', 'Overview'],
@@ -43,6 +44,10 @@ export default function ValidationSuites({
   onReport: (run: TestRun) => void;
 }) {
   const { tab, show } = useDashboardTab(suiteTabs);
+  const draft = useLocation().state?.suiteDraft as SuiteDraftSeed | undefined;
+  const draftPlan = lab.testPlans?.find((item) => item.id === draft?.planId);
+  const draftScenario = lab.scenarios?.find((item) => item.id === draft?.scenarioId);
+  const outcome = draft?.expected;
   const [name, setName] = useState('Connection validation');
   const [description, setDescription] = useState('');
   const [kind, setKind] = useState<ValidationSuite['kind']>('temperature');
@@ -58,6 +63,24 @@ export default function ValidationSuites({
   const [expanded, setExpanded] = useState<Set<number>>(new Set([0]));
   const [editorFocus, setEditorFocus] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const seeded = useRef<SuiteDraftSeed>();
+  useEffect(() => {
+    if (
+      !draft ||
+      !draftPlan ||
+      !draftScenario ||
+      seeded.current === draft ||
+      (outcome !== 'passed' && outcome !== 'failed')
+    )
+      return;
+    seeded.current = draft;
+    setName(`${draftPlan.name.slice(0, 89)} validation`);
+    setDescription(draftPlan.description);
+    setKind(draftPlan.kind);
+    setPlan(draftPlan.id);
+    setCases([{ name: draftScenario.name, scenarioId: draftScenario.id, expected: [outcome] }]);
+    setEditorFocus((count) => count + 1);
+  }, [draft, draftPlan, draftScenario, outcome]);
   useEffect(() => {
     if (editorFocus) heading.current?.focus();
   }, [editorFocus]);
@@ -106,28 +129,12 @@ export default function ValidationSuites({
     setCases(s.cases.map((c) => ({ ...c, expected: [...c.expected] })));
   }
   function exportReport(r: SuiteRun) {
-    const url = URL.createObjectURL(
-      new Blob(
-        [
-          JSON.stringify(
-            {
-              format: 'hardware-tester-validation-suite',
-              version: 1,
-              exportedAt: new Date().toISOString(),
-              report: r,
-            },
-            null,
-            2,
-          ),
-        ],
-        { type: 'application/json' },
-      ),
-    );
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'validation-suite-report.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadJson('validation-suite-report.json', {
+      format: 'hardware-tester-validation-suite',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      report: r,
+    });
   }
   return (
     <>
@@ -238,13 +245,24 @@ export default function ValidationSuites({
                 {report.device.name} · {report.plan.name} · {report.status}
               </p>
             </div>
-            <button
-              className="button secondary"
-              disabled={report.status === 'running'}
-              onClick={() => exportReport(report)}
-            >
-              Export suite report
-            </button>
+            <div className="inline">
+              <button
+                className="button secondary"
+                disabled={report.status === 'running'}
+                onClick={() => exportReport(report)}
+              >
+                Export suite report
+              </button>
+              <button
+                className="button secondary"
+                disabled={report.status === 'running'}
+                onClick={() =>
+                  downloadJson('hardware-tester-suite-evidence.json', suiteEvidenceReport(report))
+                }
+              >
+                Export shareable evidence
+              </button>
+            </div>
           </div>
           <p className="suite-help">
             {report.status === 'passed'

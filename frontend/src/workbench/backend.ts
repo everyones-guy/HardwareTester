@@ -67,6 +67,11 @@ export interface SuiteCase {
   scenarioId: string;
   expected: ('passed' | 'failed')[];
 }
+export interface SuiteDraftSeed {
+  planId: string;
+  scenarioId: string;
+  expected: SuiteCase['expected'][number];
+}
 export interface ValidationSuite {
   id: string;
   version: number;

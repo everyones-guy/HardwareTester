@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ApiAction from './ApiAction';
-import { type SavedPlan, type ServerResponse } from './backend';
+import { type SavedPlan, type ServerResponse, type SuiteDraftSeed } from './backend';
+import type { Scenario } from './ScenarioLibrary';
 import { type DeviceKind, profiles } from './simulator';
 
 const planPath = '/test-plans';
@@ -45,19 +46,25 @@ function createTestDraft(
 
 export default function TestDraft({
   initialKind,
+  scenarios,
   canSave,
   busy,
   action,
 }: {
   initialKind: DeviceKind;
+  scenarios: Scenario[];
   canSave: boolean;
   busy: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
 }) {
   const [kind, setKind] = useState(initialKind);
   const [draft, setDraft] = useState<ReturnType<typeof createTestDraft>>();
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<{ planId: string; draft: NonNullable<typeof draft> }>();
+  const [scenarioId, setScenarioId] = useState('preset-healthy');
+  const [expected, setExpected] = useState<SuiteDraftSeed['expected']>('passed');
   const [error, setError] = useState('');
+  const savedId = saved?.draft === draft ? saved?.planId : undefined;
+  const scenario = scenarios.find((item) => item.id === scenarioId);
 
   function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,14 +78,14 @@ export default function TestDraft({
       return;
     }
     setError('');
-    setSaved(false);
+    setSaved(undefined);
     setDraft(createTestDraft({ name, kind }, Number(fields.get('seed')), min, max));
   }
 
   async function save() {
-    if (!draft || !canSave || saved) return;
+    if (!draft || !canSave || savedId || busy) return;
     const response = await action(planPath, 'POST', draft.plan);
-    if (response) setSaved(true);
+    if (response?.planId) setSaved({ planId: response.planId, draft });
   }
 
   function download() {
@@ -195,21 +202,74 @@ export default function TestDraft({
             >
               <button
                 className="button primary"
-                disabled={!canSave || busy || saved}
+                disabled={!canSave || busy || !!savedId}
                 onClick={() => void save()}
               >
-                {saved ? 'Plan saved' : 'Save to plan library'}
+                {savedId ? 'Plan saved' : 'Save to plan library'}
               </button>
             </ApiAction>
             <button className="button secondary" onClick={download}>
               Download draft and fixtures
             </button>
-            {saved && (
+            {savedId && (
               <Link className="button secondary" to="/plans">
                 Open plan library
               </Link>
             )}
           </div>
+          {savedId && scenarios.length > 0 && (
+            <div className="ai-tooling-results">
+              <h3>Draft a validation suite</h3>
+              <p>
+                Choose a saved emulator scenario and its expected test outcome. You can add cases
+                and recovery attempts in the suite editor.
+              </p>
+              <div className="ai-tooling-fields">
+                <label>
+                  Emulator scenario
+                  <select
+                    value={scenarioId}
+                    onChange={(event) => setScenarioId(event.target.value)}
+                  >
+                    {!scenario && <option value="">Choose a scenario</option>}
+                    {scenarios.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} · v{item.version}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Expected test outcome
+                  <select
+                    value={expected}
+                    onChange={(event) =>
+                      setExpected(event.target.value as SuiteDraftSeed['expected'])
+                    }
+                  >
+                    <option value="passed">Pass</option>
+                    <option value="failed">Fail</option>
+                  </select>
+                </label>
+              </div>
+              {scenario && <p>{scenario.description}</p>}
+              {scenario && canSave && (
+                <Link
+                  className="button primary"
+                  to="/suites?tab=library"
+                  state={{
+                    suiteDraft: {
+                      planId: savedId,
+                      scenarioId: scenario.id,
+                      expected,
+                    } satisfies SuiteDraftSeed,
+                  }}
+                >
+                  Review in suite editor
+                </Link>
+              )}
+            </div>
+          )}
           {!canSave && <p>Saving requires admin access in a connected Flask workspace.</p>}
         </div>
       )}

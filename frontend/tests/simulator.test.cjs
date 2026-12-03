@@ -171,3 +171,55 @@ test('step matching distinguishes different actions even when labels are reused'
   b.configuration.plan.steps[0].action = 'set';
   assert.equal(metrics.matchingStep(a, b, 1), false);
 });
+
+const evidenceFilename = path.resolve(__dirname, '../src/workbench/reportEvidence.ts');
+const evidenceCompiled = ts.transpileModule(fs.readFileSync(evidenceFilename, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+});
+const evidenceModule = new Module(evidenceFilename, module);
+const importEvidenceDependency = evidenceModule.require.bind(evidenceModule);
+evidenceModule.require = (id) =>
+  id === './resultMetrics' ? metrics : importEvidenceDependency(id);
+evidenceModule._compile(evidenceCompiled.outputText, evidenceFilename);
+const { runEvidenceReport, suiteEvidenceReport } = evidenceModule.exports;
+
+test('shareable reports retain expectations and evidence without raw connection or audit data', () => {
+  const device = {
+    ...sim.createDevice('relay'),
+    adapter: 'mqtt',
+    endpoint: 'mqtt://internal-bench/private-topic',
+  };
+  const run = complete(device);
+  run.configuration.peripherals.push({ properties: { apiKey: 'private-secret' } });
+  run.steps[0].detail = 'Diagnostic at internal-bench';
+  run.steps[1].expected = { value: 0 };
+  run.steps[1].observed = 0;
+  run.audit = { redactionFixture: 'private-secret' };
+  const baseline = { ...complete(device), baseline: true };
+  const report = runEvidenceReport(run, [baseline]);
+  assert.equal(report.run.configuration.adapter, 'mqtt');
+  assert.equal(report.run.steps[1].observed, 0);
+  assert.deepEqual(report.run.steps[1].expectedRange, [0, 0]);
+  assert.equal(report.baseline.outcome, 'passed');
+  assert.deepEqual(report.configurationChanges, ['Attached peripherals']);
+  assert.doesNotMatch(JSON.stringify(report), /internal-bench|private-topic|private-secret/);
+
+  const suite = suiteEvidenceReport({
+    suite: { name: 'Demo validation', version: 2, kind: 'relay' },
+    plan: { name: 'Connection & health', version: 1 },
+    device,
+    status: 'cancelled',
+    cases: [
+      {
+        name: 'Recovery',
+        scenario: { name: 'Timeout and recovery', version: 1 },
+        expected: ['failed', 'passed'],
+        attempts: [{ matched: false, run }],
+      },
+    ],
+  });
+  assert.equal(suite.cases[0].attempts[0].expected, 'failed');
+  assert.equal(suite.cases[0].attempts[0].run.outcome, 'passed');
+  assert.deepEqual(suite.cases[0].attempts[1], { expected: 'passed', matched: null, run: null });
+  assert.doesNotMatch(JSON.stringify(suite), /internal-bench|private-topic|private-secret/);
+});

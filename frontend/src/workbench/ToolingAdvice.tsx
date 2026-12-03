@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import AiTokenUsage from './AiTokenUsage';
 import ApiAction from './ApiAction';
+import BenchSetupPresets from './BenchSetupPresets';
 import { aiSuggestionsPath, workspaceRequest, type AiConfig, type AiUsage } from './backend';
 import { type HardwareAdapter, readHardwarePreferences } from './HardwarePreferences';
-import { type DeviceKind, type LabState, profiles } from './simulator';
+import { planKey } from './resultMetrics';
+import { type Device, type DeviceKind, type LabState, type TestRun, profiles } from './simulator';
 
 type Adapter = HardwareAdapter;
 type AdviceRequest =
@@ -188,17 +190,80 @@ const adapterChecklist: Record<Adapter, string[]> = {
   ],
 };
 
-function SetupChecklist({ adapter }: { adapter: Adapter }) {
-  const [checked, setChecked] = useState<string[]>([]);
+function SetupChecklist({
+  adapter,
+  targets,
+  runs,
+  canPrepare,
+  onBaseline,
+  onCompare,
+}: {
+  adapter: Adapter;
+  targets: Device[];
+  runs: TestRun[];
+  canPrepare: boolean;
+  onBaseline: (device: Device) => void;
+  onCompare: (run: TestRun) => void;
+}) {
+  const [deviceId, setDeviceId] = useState('');
+  const [review, setReview] = useState<{ configuration: string; checked: string[] }>();
+  const target = targets.find((device) => device.id === deviceId);
+  const configuration = JSON.stringify([
+    target?.id,
+    target?.endpoint,
+    target?.baudrate,
+    target?.connected,
+    target?.fault,
+    target?.scenario,
+  ]);
+  const checked = review?.configuration === configuration ? review.checked : [];
+  const results = runs.filter((run) => run.deviceId === target?.id && planKey(run) === 'smoke');
+  const baseline = results.find((run) => run.baseline);
+  const comparison =
+    baseline &&
+    results.find(
+      (run) =>
+        (run.status === 'passed' || run.status === 'failed') &&
+        Date.parse(run.startedAt) > Date.parse(baseline.startedAt),
+    );
+  const blockedBySimulation =
+    adapter === 'simulation' && !!target && (target.fault !== 'none' || !!target.scenario);
   const items = [
     'Confirm the device profile, units, and expected operating range.',
     ...adapterChecklist[adapter],
     'Run the connection diagnostic and confirm the observed value.',
-    'Record a read-only baseline using a known healthy device.',
+    'Confirm the target is a known healthy device and is ready for a read-only run.',
   ];
 
   return (
     <div className="ai-tooling-results">
+      <label>
+        Baseline target
+        <select
+          value={deviceId}
+          onChange={(event) => {
+            setDeviceId(event.target.value);
+            setReview(undefined);
+          }}
+        >
+          <option value="">Choose a matching device</option>
+          {targets.map((device) => (
+            <option key={device.id} value={device.id}>
+              {device.name}
+              {device.connected ? '' : ' · disconnected'}
+            </option>
+          ))}
+        </select>
+      </label>
+      {blockedBySimulation && (
+        <p>Clear the simulated fault or scenario in Devices to prepare a healthy baseline.</p>
+      )}
+      {target?.diagnostics?.[0] && (
+        <p>
+          Latest connection diagnostic {target.diagnostics[0].status} ·{' '}
+          {new Date(target.diagnostics[0].checkedAt).toLocaleString()}
+        </p>
+      )}
       <p role="status">
         {checked.length} of {items.length} setup checks complete
       </p>
@@ -208,13 +273,15 @@ function SetupChecklist({ adapter }: { adapter: Adapter }) {
             <label className="ai-tooling-toggle">
               <input
                 type="checkbox"
+                disabled={!target}
                 checked={checked.includes(item)}
                 onChange={(event) =>
-                  setChecked(
-                    event.target.checked
+                  setReview({
+                    configuration,
+                    checked: event.target.checked
                       ? [...checked, item]
                       : checked.filter((name) => name !== item),
-                  )
+                  })
                 }
               />
               {item}
@@ -222,6 +289,31 @@ function SetupChecklist({ adapter }: { adapter: Adapter }) {
           </li>
         ))}
       </ul>
+      <div className="ai-tooling-actions">
+        <button
+          className="button primary"
+          disabled={
+            !canPrepare ||
+            !target?.connected ||
+            blockedBySimulation ||
+            checked.length !== items.length
+          }
+          onClick={() => {
+            if (target) onBaseline(target);
+          }}
+        >
+          Prepare read-only baseline
+        </button>
+        {comparison && (
+          <button className="button secondary" onClick={() => onCompare(comparison)}>
+            Compare latest run with baseline
+          </button>
+        )}
+      </div>
+      <p>
+        Choose a connected device and complete the checklist. The bench opens with Connection &amp;
+        health selected. After a passing run, mark it as the baseline in Results → Analysis.
+      </p>
     </div>
   );
 }
@@ -229,13 +321,25 @@ function SetupChecklist({ adapter }: { adapter: Adapter }) {
 export function HardwareSetup({
   aiAvailable,
   simulated,
+  lab,
+  canPrepare,
+  onBaseline,
+  onCompare,
 }: {
   aiAvailable: boolean;
   simulated: boolean;
+  lab: LabState;
+  canPrepare: boolean;
+  onBaseline: (device: Device) => void;
+  onCompare: (run: TestRun) => void;
 }) {
   const [profile, setProfile] = useState(() => readHardwarePreferences().profile);
   const [adapter, setAdapter] = useState(() => readHardwarePreferences().adapter);
+  const [reviewVersion, setReviewVersion] = useState(0);
   const selection = `${profile}-${adapter}`;
+  const targets = lab.devices.filter(
+    (device) => device.kind === profile && (device.adapter ?? 'simulation') === adapter,
+  );
 
   return (
     <section className="panel settings-panel ai-tooling-panel">
@@ -264,7 +368,23 @@ export function HardwareSetup({
           </select>
         </label>
       </div>
-      <SetupChecklist key={selection} adapter={adapter} />
+      <BenchSetupPresets
+        setup={{ profile, adapter }}
+        onLoad={(setup) => {
+          setProfile(setup.profile);
+          setAdapter(setup.adapter);
+          setReviewVersion((version) => version + 1);
+        }}
+      />
+      <SetupChecklist
+        key={`${selection}-${reviewVersion}`}
+        adapter={adapter}
+        targets={targets}
+        runs={lab.runs}
+        canPrepare={canPrepare}
+        onBaseline={onBaseline}
+        onCompare={onCompare}
+      />
       <div className="ai-tooling-actions">
         <Link className="button primary" to="/devices">
           Open devices

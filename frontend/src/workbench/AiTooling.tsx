@@ -15,7 +15,14 @@ import {
   type ServerResponse,
   workspaceRequest,
 } from './backend';
-import { profiles, type DeviceKind, type LabState, type LogEntry } from './simulator';
+import {
+  profiles,
+  type Device,
+  type DeviceKind,
+  type LabState,
+  type LogEntry,
+  type TestRun,
+} from './simulator';
 import './ai-tooling.css';
 
 const localLimit = 40;
@@ -60,6 +67,9 @@ export default function AiTooling({
   canAdmin,
   busy,
   action,
+  canPrepareBaseline,
+  onBaseline,
+  onCompare,
 }: {
   lab: LabState;
   connected: boolean;
@@ -67,6 +77,9 @@ export default function AiTooling({
   canAdmin: boolean;
   busy: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
+  canPrepareBaseline: boolean;
+  onBaseline: (device: Device) => void;
+  onCompare: (run: TestRun) => void;
 }) {
   const [params] = useSearchParams();
   const { tab: tool } = useDashboardTab(tools, 'tool');
@@ -168,6 +181,7 @@ export default function AiTooling({
         <TestDraft
           key={draftProfile}
           initialKind={draftProfile}
+          scenarios={lab.scenarios ?? []}
           canSave={canAdmin && connected}
           busy={busy || Boolean(benchBusy)}
           action={action}
@@ -176,7 +190,16 @@ export default function AiTooling({
       {tool === 'suggestions' && (
         <TestSuggestions lab={lab} aiAvailable={aiAvailable} simulated={simulated} />
       )}
-      {tool === 'setup' && <HardwareSetup aiAvailable={aiAvailable} simulated={simulated} />}
+      {tool === 'setup' && (
+        <HardwareSetup
+          aiAvailable={aiAvailable}
+          simulated={simulated}
+          lab={lab}
+          canPrepare={canPrepareBaseline && !busy && !benchBusy}
+          onBaseline={onBaseline}
+          onCompare={onCompare}
+        />
+      )}
       {tool === 'model' && <AiModelLab connected={connected} config={model} />}
 
       {(tool === 'logs' || tool === 'stress') && (

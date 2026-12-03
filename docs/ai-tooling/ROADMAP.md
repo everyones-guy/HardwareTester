@@ -10,11 +10,7 @@ Simulated replies for log review, test suggestions, hardware setup, and the conn
 
 ## Phase 3 · Repeatable bench workflows
 
-- Add reusable setup presets and checklists for supported serial and MQTT bench configurations.
-- Extend test drafts with expected outcomes for saved emulator scenarios so a reviewed draft can seed a validation suite.
-- Carry a reviewed setup into a read-only baseline, then compare later runs against it.
-- Export a shareable report with selected run evidence, expected outcomes, and the configuration that produced each result.
-- Define device-specific limits, operator controls, and acceptance checks before extending stress workflows to physical devices.
+Named setup presets and adapter checklists lead into a read-only baseline and comparison. Saved test drafts seed validation suites with a scenario and expected outcome. Runs and suites can export selected evidence and captured configuration. The [Phase 3 walkthrough](PHASE-3.md) covers these workflows and the acceptance criteria for considering physical stress tests.
 
 ## Phase 4 · Live model validation
 

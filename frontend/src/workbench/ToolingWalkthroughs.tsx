@@ -70,10 +70,10 @@ const guides: { id: string; title: string; steps: GuideStep[] }[] = [
         body: 'Both limits should pass. The values outside the limits should fail. Reuse the seed and inputs to reproduce the same readings.',
       },
       {
-        title: 'Save and run the plan',
-        body: 'Save the reviewed draft to the Plan library. In Test bench, select a matching simulated device and run the saved plan.',
-        destination: '/tests',
-        link: 'Open test bench',
+        title: 'Save the plan and draft a suite',
+        body: 'Save the reviewed plan to the Plan library. Choose a saved emulator scenario and set the whole-run outcome you expect. Open the suite editor to review the case, add more cases, and save the suite.',
+        destination: '/ai-tooling?tool=tests',
+        link: 'Open test builder',
       },
     ],
   },
@@ -83,7 +83,7 @@ const guides: { id: string; title: string; steps: GuideStep[] }[] = [
     steps: [
       {
         title: 'Pick the device profile and adapter',
-        body: 'Select the device profile and adapter in Hardware setup. Review the connection checklist for Simulation, Serial, or MQTT.',
+        body: 'Select the device profile and adapter in Hardware setup. Save the combination as a named preset if you use it often. Each adapter has its own connection checklist.',
         destination: '/ai-tooling?tool=setup',
         link: 'Open hardware setup',
       },
@@ -95,9 +95,9 @@ const guides: { id: string; title: string; steps: GuideStep[] }[] = [
       },
       {
         title: 'Record a baseline',
-        body: 'Run a read-only test plan on a known healthy device. Mark that result as the baseline for later comparisons.',
-        destination: '/tests',
-        link: 'Open test bench',
+        body: 'Choose the connected device in Hardware setup, complete the checklist, and open the prepared Connection & health plan. Run it, then open Results and mark the passing run as the baseline under Analysis. Compare later runs on the same device and plan.',
+        destination: '/ai-tooling?tool=setup',
+        link: 'Open hardware setup',
       },
     ],
   },
