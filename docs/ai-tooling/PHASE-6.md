@@ -31,6 +31,22 @@ Use a known, safe bench setup when opening the port. The helper requests inactiv
 
 Recording stops at 200 samples or 10 seconds by default. Use `--seconds` for a 1–60 second window and `--samples` for a 1–200 sample cap. The unit is a label you supply. Existing output files are preserved.
 
+## Capture on Raspberry Pi or Linux
+
+Use **Raspberry Pi** in the workbench for a snapshot of the board, OS, exposed interfaces, and service state. Use the serial helper separately for a sensor attached to the Pi. Run it on the Pi so it can see the ports Raspberry Pi OS exposes. From the checkout, set up a virtual environment if you do not already have one with pySerial. [Raspberry Pi inventory walkthrough](../../RASPBERRY-PI.md) · [pySerial port discovery](https://pyserial.readthedocs.io/en/stable/tools.html)
+
+```bash
+python3 -m venv backend/.venv
+./backend/.venv/bin/python -m pip install pyserial==3.5
+./backend/.venv/bin/python backend/Hardware_Tester_App/serial_discovery.py list --output serial-ports.json
+```
+
+With access to the port, replace `/dev/ttyUSB0` with the enumerated path and supply the device's documented settings and unit. Transfer both JSON files to the computer running the browser and import them in **Discover and record**.
+
+```bash
+./backend/.venv/bin/python backend/Hardware_Tester_App/serial_discovery.py record --port /dev/ttyUSB0 --baud 115200 --unit ppm --output recording.json
+```
+
 ## Review and replay
 
 Import `recording.json`. Review the timestamps, values, and observed range. For files with over 20 samples, select the first reading of the window to replay. Save a named scenario from an administrator account on an idle Flask engine. The scenario library retains the selected numeric values, and its editor can adjust each stage.
@@ -54,3 +70,10 @@ Another recorder can produce the same versioned file. Supply 1–200 finite valu
   ]
 }
 ```
+
+## Move an existing bench over
+
+1. **Start with one device and one representative test.** Export the old hardware configuration and the test's steps, limits, units, timeouts, and expected outcome. Use the existing driver or protocol docs to identify how the application communicates.
+2. **Import the hardware description.** In **Blueprints → Import & capture**, preview supported device or peripheral JSON and add the resulting simulated devices. Review the import notes for definitions that need manual mapping. If the source is another Hardware Tester workspace, use **Settings → Backup & restore** to carry hardware and saved test definitions across together.
+3. **Recreate the observed response.** Import a numeric capture, save a replay scenario, and apply it to the matching simulated device. A capture records one telemetry signal. Commands, multiple channels, and other device behavior need a protocol-specific simulator or fixture. For a sensor behind a gateway, use the format above.
+4. **Compare results.** Import a mapped JSON plan in **Plan library** and run it against the simulated device in **Test bench**. Compare its readings and verdict to the known legacy run. The workbench plan API can also start a saved plan with `POST /api/lab/test-plans/<id>/run` and a JSON body containing `deviceId`. Application code that needs to talk directly to the emulated device needs a fixture that exposes the protocol the application expects. Use the supplied MQTT fixture as an example of that approach. [Plan format, APIs, and blueprints](../../WORKBENCH.md)

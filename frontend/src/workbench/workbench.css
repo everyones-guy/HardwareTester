@@ -681,6 +681,24 @@
 .workbench select {
   padding-right: 20px;
 }
+.workbench input[type='file']::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 10px;
+  border: 1px solid #c5d6ce;
+  border-radius: 5px;
+  background: var(--soft);
+  color: #204940;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.workbench input[type='file']:enabled::file-selector-button:hover {
+  background: #dfede6;
+}
+.workbench input[type='file']:disabled::file-selector-button {
+  opacity: 0.6;
+  cursor: default;
+}
 .helper {
   font-size: 10px !important;
   color: #8a9994;
