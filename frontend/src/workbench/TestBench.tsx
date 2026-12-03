@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { addNewOption } from './DeviceSetupWizard';
 import { NavLink, useLocation } from 'react-router-dom';
 import { FiCheck, FiCpu, FiLink, FiPlay, FiSquare, FiX } from 'react-icons/fi';
-import { allowsDevicePlan, Device, LabState, TestRun, profiles, planNames } from './simulator';
+import { allowsDevicePlan, Device, deviceProfile, LabState, TestRun, planNames } from './simulator';
 import { ServerResponse, workspaceRequest } from './backend';
 import { ScenarioControls } from './ScenarioLibrary';
 import { stepSummary } from './PlanStepRow';
@@ -39,13 +39,13 @@ function SignalMonitor({ device }: { device?: Device }) {
   return (
     <section className="bench-display" aria-label="Signal monitor">
       <header>
-        <span>INPUT / {device ? profiles[device.kind].name : 'NO DEVICE'}</span>
+        <span>INPUT / {device ? deviceProfile(device).name : 'NO DEVICE'}</span>
         <span>{device?.connected ? 'CONNECTED' : 'NO CONNECTION'}</span>
       </header>
       <div className="bench-reading">
         <strong>{reading}</strong>
         <span>
-          {device?.kind === 'relay' ? 'RELAY STATE' : device ? profiles[device.kind].unit : ''}
+          {device?.kind === 'relay' ? 'RELAY STATE' : device ? deviceProfile(device).unit : ''}
         </span>
         <small>
           {device?.adapter && device.adapter !== 'simulation'
@@ -80,7 +80,7 @@ function SignalMonitor({ device }: { device?: Device }) {
         <span>RECEIVED READINGS · {values.length}/40</span>
         <span>
           {values.length
-            ? `${min}–${max} ${device ? profiles[device.kind].unit : ''}`
+            ? `${min}–${max}${device ? deviceProfile(device).unit : ''}`
             : 'AWAITING INPUT'}
         </span>
       </footer>

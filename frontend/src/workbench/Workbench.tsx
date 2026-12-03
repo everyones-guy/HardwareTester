@@ -47,6 +47,7 @@ import {
   createRun,
   Device,
   DeviceKind,
+  deviceProfile,
   evaluateStep,
   Fault,
   finishRun,
@@ -56,7 +57,6 @@ import {
   logEntry,
   Plan,
   planNames,
-  profiles,
   readOnlyDevice,
   saveState,
   telemetry,
@@ -115,7 +115,7 @@ const reading = (device: Device) =>
     ? device.value
       ? 'ON'
       : 'OFF'
-    : `${device.value}${profiles[device.kind].unit}`;
+    : `${device.value}${deviceProfile(device).unit}`;
 function Status({ value }: { value: string }) {
   return (
     <span className={`status status-${value.toLowerCase()}`}>
@@ -386,6 +386,7 @@ export default function Workbench() {
       }
       if (target && target.fault === 'out-of-range')
         target = { ...target, value: telemetry(target, 0) };
+      const profile = deviceProfile(active.original);
       const result = {
         ...evaluateStep(target, stepName),
         startedAt: new Date().toISOString(),
@@ -395,8 +396,8 @@ export default function Workbench() {
         expected:
           stepName === 'Validate operating range'
             ? {
-                min: 0,
-                max: profiles[active.original.kind].max,
+                min: profile.min,
+                max: profile.max,
               }
             : stepName === 'Verify response' && target
               ? { value: controlValue(target), tolerance: 0 }
@@ -462,10 +463,10 @@ export default function Workbench() {
     const checkedAt = new Date().toISOString();
     const response = device.connected && device.fault !== 'timeout';
     const value = response ? telemetry(device, tickRef.current) : null;
-    const maximum = profiles[device.kind].max;
+    const { min, max } = deviceProfile(device);
     const status = !response
       ? ('failed' as const)
-      : value! >= 0 && value! <= maximum
+      : value! >= min && value! <= max
         ? ('passed' as const)
         : ('warning' as const);
     const detail = !device.connected
@@ -473,8 +474,8 @@ export default function Workbench() {
       : !response
         ? 'Simulated transport timeout: no acknowledgement received.'
         : status === 'warning'
-          ? `Transport responded, but reading ${value} is outside expected range 0–${maximum}.`
-          : `Received ${value}; within expected range 0–${maximum}.`;
+          ? `Transport responded, but reading ${value} is outside expected range ${min}–${max}.`
+          : `Received ${value}; within expected range ${min}–${max}.`;
     update((state) =>
       record(
         {
@@ -554,7 +555,7 @@ export default function Workbench() {
                     fault === 'out-of-range'
                       ? telemetry({ ...d, fault }, 0)
                       : fault === 'none'
-                        ? profiles[d.kind].initial
+                        ? deviceProfile(d).initial
                         : d.value,
                 }
               : d,
@@ -591,7 +592,7 @@ export default function Workbench() {
               : d,
           ),
         },
-        `${device.name}: sent ${value}${profiles[device.kind].unit} command.`,
+        `${device.name}: sent ${value}${deviceProfile(device).unit} command.`,
         'success',
         device.id,
       ),
@@ -677,7 +678,7 @@ export default function Workbench() {
       const result = await serverAction('/devices', 'POST', input, onError);
       id = result?.deviceId;
     } else {
-      const next = createDevice(input.kind, input.name, input.setup);
+      const next = createDevice(input.kind, input.name, input.setup, input.measurement);
       id = next.id;
       update((state) =>
         record(
@@ -736,7 +737,7 @@ export default function Workbench() {
               />
             </div>
             <strong>{d.name}</strong>
-            <span className="muted">{profiles[d.kind].name}</span>
+            <span className="muted">{deviceProfile(d).name}</span>
             <div className="device-reading">
               {d.connected ? (d.lastError || d.fault === 'timeout' ? '—' : reading(d)) : '—'}
               <span>
@@ -1883,6 +1884,9 @@ export default function Workbench() {
       {deviceWizard && (
         <DeviceSetupWizard
           initialKind={deviceWizard.kind ?? readHardwarePreferences().profile}
+          measurements={lab.devices.flatMap((device) =>
+            device.measurement ? [device.measurement] : [],
+          )}
           initialSetup={
             deviceWizard.simulationOnly ? 'simulation' : readHardwarePreferences().adapter
           }

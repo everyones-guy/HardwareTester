@@ -1,4 +1,4 @@
-import { Device, LabState, profiles, TestRun } from './simulator';
+import { Device, deviceProfile, LabState, TestRun } from './simulator';
 import './reports.css';
 import RunAudit from './RunAudit';
 import { downloadJson, runEvidenceReport } from './reportEvidence';
@@ -51,7 +51,7 @@ export default function RunReport({
   const duration = run.finishedAt
     ? Math.max(0, new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime())
     : null;
-  const unit = run.configuration ? profiles[run.configuration.device.kind].unit : '';
+  const unit = run.configuration ? deviceProfile(run.configuration.device).unit : '';
   return (
     <section className="panel run-report" aria-label="Run report">
       <header>

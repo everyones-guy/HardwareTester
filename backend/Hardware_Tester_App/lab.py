@@ -11,7 +11,14 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
-from .device_profiles import CONNECTION_SETUPS, PROFILES, read_only, writes_output
+from .device_profiles import (
+    CONNECTION_SETUPS,
+    PROFILES,
+    device_profile,
+    normalize_measurement,
+    read_only,
+    writes_output,
+)
 from .transports import TransportError, create_transport, numeric, verify_restoration
 from .run_audit import append_request, audit_record, release_reference, request_scope
 
@@ -43,7 +50,13 @@ class LabError(Exception):
 
 
 def new_device(
-    kind, name, adapter="simulation", endpoint=None, baudrate=115200, setup=None
+    kind,
+    name,
+    adapter="simulation",
+    endpoint=None,
+    baudrate=115200,
+    setup=None,
+    measurement=None,
 ):
     if (
         not isinstance(kind, str)
@@ -60,6 +73,13 @@ def new_device(
         raise LabError("The connection setup does not match the selected adapter.")
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
         raise LabError("Device name must contain 1–100 characters.")
+    if kind == "custom-sensor":
+        try:
+            measurement = normalize_measurement(measurement)
+        except ValueError as exc:
+            raise LabError(str(exc)) from exc
+    elif measurement is not None:
+        raise LabError("Choose the Custom sensor profile to define a measurement.")
     if adapter != "simulation":
         if not isinstance(endpoint, str) or not endpoint.strip() or len(endpoint) > 250:
             raise LabError("A real transport endpoint is required.")
@@ -93,7 +113,7 @@ def new_device(
                 raise LabError(
                     "Use mqtt://broker:1883/device/topic without credentials or wildcards."
                 )
-    profile = PROFILES[kind]
+    profile = device_profile({"kind": kind, "measurement": measurement})
     return {
         "id": str(uuid.uuid4()),
         "name": name.strip(),
@@ -106,6 +126,7 @@ def new_device(
         ),
         "endpoint": profile.endpoint if adapter == "simulation" else endpoint.strip(),
         **({"setup": setup} if setup is not None else {}),
+        **({"measurement": measurement} if measurement is not None else {}),
         "baudrate": baudrate,
         "connected": False,
         "fault": "none",
@@ -253,7 +274,8 @@ class Lab:
                 t = p["properties"]["threshold"]
                 limits.append(t if isinstance(t, dict) else {"max": t})
         if not limits:
-            return 0 <= value <= PROFILES[device["kind"]].maximum
+            profile = device_profile(device)
+            return profile.minimum <= value <= profile.maximum
         return all(
             t.get("min", -math.inf) <= value <= t.get("max", math.inf) for t in limits
         )
@@ -275,6 +297,7 @@ class Lab:
                 payload.get("endpoint"),
                 payload.get("baudrate", 115200),
                 payload.get("setup"),
+                payload.get("measurement"),
             )
             if d["adapter"] != "simulation" and not self.allow_hardware:
                 raise LabError(
@@ -365,7 +388,7 @@ class Lab:
                     "Fault injection is only available for simulated devices."
                 )
             d["fault"] = fault
-            profile = PROFILES[d["kind"]]
+            profile = device_profile(d)
             if fault == "out-of-range":
                 d["value"] = profile.invalid
             elif fault == "none":
@@ -414,13 +437,14 @@ class Lab:
             value = None
             try:
                 value = self.read(d)
-                maximum = PROFILES[d["kind"]].maximum
-                healthy = 0 <= value <= maximum
+                profile = device_profile(d)
+                limits = f"{profile.minimum}–{profile.maximum}"
+                healthy = profile.minimum <= value <= profile.maximum
                 status = "passed" if healthy else "warning"
                 detail = (
-                    f"Received {value}; within expected range 0–{maximum}."
+                    f"Received {value}; within expected range {limits}."
                     if healthy
-                    else f"Transport responded, but reading {value} is outside expected range 0–{maximum}."
+                    else f"Transport responded, but reading {value} is outside expected range {limits}."
                 )
             except Exception as error:
                 status = "failed"
@@ -566,10 +590,11 @@ class Lab:
                 "workspaceRevision": self.state.get("revision", 0),
             }
             if not definition:
+                profile = device_profile(d)
                 run["configuration"]["plan"]["parameters"] = {
-                    "defaultMin": 0,
-                    "defaultMax": PROFILES[d["kind"]].maximum,
-                    "controlValue": PROFILES[d["kind"]].control,
+                    "defaultMin": profile.minimum,
+                    "defaultMax": profile.maximum,
+                    "controlValue": profile.control,
                 }
             self.state["runs"].insert(0, run)
             del self.state["runs"][100:]
@@ -660,10 +685,10 @@ class Lab:
             last_step = active["index"] == len(run["steps"]) - 1
             started = time.monotonic()
             step["startedAt"] = now()
-            profile = PROFILES[d["kind"]]
+            profile = device_profile(d)
             maximum = profile.maximum
             if name == "Validate operating range":
-                step["expected"] = {"min": 0, "max": maximum}
+                step["expected"] = {"min": profile.minimum, "max": maximum}
             if name == "Verify response":
                 step["expected"] = {
                     "value": profile.control,

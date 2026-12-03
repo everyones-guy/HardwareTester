@@ -3,7 +3,7 @@
 import copy
 import uuid
 from flask import g, jsonify, request
-from .device_profiles import PROFILES, read_only, writes_output
+from .device_profiles import PROFILES, device_profile, read_only, writes_output
 from .lab import LabError, PLANS, now
 
 RESTORED = (
@@ -250,8 +250,8 @@ class SuiteRunner:
                 baseline = report["device"].get(
                     "scenarioOutput", report["device"]["value"]
                 )
-                profile = PROFILES[device["kind"]]
-                if not 0 <= baseline <= profile.maximum:
+                profile = device_profile(device)
+                if not profile.minimum <= baseline <= profile.maximum:
                     baseline = profile.initial
                 device.update(
                     scenario=copy.deepcopy(case["scenario"]),

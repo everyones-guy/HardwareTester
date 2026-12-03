@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import ApiAction from './ApiAction';
 import { type SavedPlan, type ServerResponse, type SuiteDraftSeed } from './backend';
 import type { Scenario } from './ScenarioLibrary';
-import { type DeviceKind, profiles } from './simulator';
+import { deviceProfile, type DeviceKind, type MeasurementProfile, profiles } from './simulator';
 
 const planPath = '/test-plans';
 type DraftPlan = Omit<SavedPlan, 'id' | 'version'>;
@@ -13,6 +13,7 @@ function createTestDraft(
   seed: number,
   min: number,
   max: number,
+  profileName: string,
 ) {
   const mixed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
   const sample = ((Math.imul(mixed ^ (mixed >>> 16), 0x45d9f3b) ^ (mixed >>> 7)) >>> 0) / 2 ** 32;
@@ -20,7 +21,10 @@ function createTestDraft(
   const cases = [
     {
       label: 'Typical reading',
-      value: min + (interior > 0 ? 1 + Math.floor(sample * interior) : Math.round(sample)),
+      value:
+        Number.isInteger(min) && Number.isInteger(max)
+          ? min + (interior > 0 ? 1 + Math.floor(sample * interior) : Math.round(sample))
+          : min + (max - min) * sample,
     },
     { label: 'Lower limit', value: min },
     { label: 'Upper limit', value: max },
@@ -32,9 +36,7 @@ function createTestDraft(
   }));
   const savedPlan: DraftPlan = {
     ...plan,
-    description: `Generated read-only range test for ${
-      profiles[plan.kind].name
-    }. Synthetic fixture seed ${seed}.`,
+    description: `Generated read-only range test for ${profileName}. Synthetic fixture seed ${seed}.`,
     steps: [
       { action: 'read', name: 'Read device telemetry', timeout: 2 },
       { action: 'assert_range', name: 'Check the operating range', min, max, timeout: 2 },
@@ -45,6 +47,7 @@ function createTestDraft(
 
 export default function TestDraft({
   initialKind,
+  measurement,
   scenarios,
   canSave,
   busy,
@@ -52,6 +55,7 @@ export default function TestDraft({
   onUsePlan,
 }: {
   initialKind: DeviceKind;
+  measurement?: MeasurementProfile;
   scenarios: Scenario[];
   canSave: boolean;
   busy: boolean;
@@ -59,6 +63,10 @@ export default function TestDraft({
   onUsePlan?: (planId: string) => void;
 }) {
   const [kind, setKind] = useState(initialKind);
+  const profile = deviceProfile({
+    kind,
+    measurement: kind === initialKind ? measurement : undefined,
+  });
   const [draft, setDraft] = useState<ReturnType<typeof createTestDraft>>();
   const [saved, setSaved] = useState<{ planId: string; draft: NonNullable<typeof draft> }>();
   const [scenarioId, setScenarioId] = useState('preset-healthy');
@@ -80,7 +88,7 @@ export default function TestDraft({
     }
     setError('');
     setSaved(undefined);
-    setDraft(createTestDraft({ name, kind }, Number(fields.get('seed')), min, max));
+    setDraft(createTestDraft({ name, kind }, Number(fields.get('seed')), min, max, profile.name));
   }
 
   async function save() {
@@ -130,7 +138,7 @@ export default function TestDraft({
               key={kind}
               name="name"
               maxLength={100}
-              defaultValue={`${profiles[kind].name} range check`}
+              defaultValue={`${profile.name} range check`.slice(0, 100)}
               required
             />
           </label>
@@ -140,9 +148,10 @@ export default function TestDraft({
               key={`min-${kind}`}
               name="min"
               type="number"
+              step="any"
               min={-1000000000}
               max={1000000000}
-              defaultValue={0}
+              defaultValue={profile.min}
               required
             />
           </label>
@@ -152,9 +161,10 @@ export default function TestDraft({
               key={`max-${kind}`}
               name="max"
               type="number"
+              step="any"
               min={-1000000000}
               max={1000000000}
-              defaultValue={profiles[kind].max}
+              defaultValue={profile.max}
               required
             />
           </label>

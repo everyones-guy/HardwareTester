@@ -138,6 +138,63 @@ def test_gateway_recipe_enforces_read_only_and_uses_mqtt_for_hardware(app, setup
     assert lab.active is None
 
 
+def test_custom_measurement_controls_simulation_and_recorded_test_limits(app):
+    from Hardware_Tester_App.workspace_backup import device as import_device
+
+    client = app.test_client()
+    lab = app.extensions["lab"]
+    payload = {"name": "Demo feeder", "kind": "custom-sensor", "setup": "serial"}
+    measurement = {
+        "name": " Feed rate ",
+        "unit": " parts/min ",
+        "min": -2.5,
+        "max": 12.5,
+    }
+    assert post(client, "/devices", payload).status_code == 400
+    for invalid in (
+        {"min": True},
+        {"min": 13},
+        {"max": float("inf")},
+        {"unit": "x" * 25},
+    ):
+        assert (
+            post(
+                client,
+                "/devices",
+                {**payload, "measurement": {**measurement, **invalid}},
+            ).status_code
+            == 400
+        )
+    result = post(client, "/devices", {**payload, "measurement": measurement})
+    assert result.status_code == 201
+    identity = result.json["deviceId"]
+    device = lab.device(identity)
+    assert device["measurement"] == {
+        **measurement,
+        "name": "Feed rate",
+        "unit": "parts/min",
+    }
+    assert device["value"] == 5
+    lab.connect(identity, True)
+    device["value"] = -2
+    lab.diagnose(identity)
+    assert device["diagnostics"][0]["status"] == "passed"
+    lab.start(identity, "smoke")
+    while lab.active:
+        lab.advance()
+    run = lab.snapshot()["runs"][0]
+    assert run["status"] == "passed"
+    assert run["steps"][-1]["expected"] == {"min": -2.5, "max": 12.5}
+    assert (
+        import_device(run["configuration"]["device"])["measurement"]
+        == device["measurement"]
+    )
+    lab.fault(identity, "out-of-range")
+    lab.diagnose(identity)
+    assert device["diagnostics"][0]["status"] == "warning"
+    assert post(client, f"/devices/{identity}/command", {"value": 1}).status_code == 409
+
+
 def test_cancel_restores_output(app):
     lab = app.extensions["lab"]
     d = lab.snapshot()["devices"][1]

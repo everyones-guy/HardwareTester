@@ -11,11 +11,19 @@ const compiled = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
 const loaded = new Module(filename, module);
 loaded._compile(compiled.outputText, filename);
 const sim = loaded.exports;
+const testMeasurement = { name: 'Axis position', unit: 'mm', min: -1.5, max: 2.5 };
+const createProfileDevice = (kind) =>
+  sim.createDevice(
+    kind,
+    undefined,
+    undefined,
+    kind === 'custom-sensor' ? testMeasurement : undefined,
+  );
 const store = new Map();
 global.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
 test('all profiles pass health checks when connected', () => {
   for (const kind of Object.keys(sim.profiles)) {
-    const device = { ...sim.createDevice(kind), connected: true };
+    const device = { ...createProfileDevice(kind), connected: true };
     const run = sim.createRun(device, 'smoke');
     run.steps = run.steps.map((step) => sim.evaluateStep(device, step.name));
     assert.equal(sim.finishRun(run).status, 'passed');
@@ -40,7 +48,7 @@ test('transport timeout fails a check rather than producing a success', () => {
 });
 test('out-of-range telemetry fails validation for every profile', () => {
   for (const kind of Object.keys(sim.profiles)) {
-    const device = { ...sim.createDevice(kind), connected: true, fault: 'out-of-range' };
+    const device = { ...createProfileDevice(kind), connected: true, fault: 'out-of-range' };
     device.value = sim.telemetry(device, 1);
     assert.equal(sim.evaluateStep(device, 'Validate operating range').status, 'failed');
   }
@@ -183,6 +191,23 @@ test('step matching distinguishes different actions even when labels are reused'
   const b = structuredClone(a);
   b.configuration.plan.steps[0].action = 'set';
   assert.equal(metrics.matchingStep(a, b, 1), false);
+});
+
+test('custom measurement profiles preserve units and signed decimal ranges', () => {
+  const device = { ...createProfileDevice('custom-sensor'), connected: true, value: -0.4 };
+  assert.equal(sim.deviceProfile(device).unit, ' mm');
+  assert.equal(sim.evaluateStep(device, 'Validate operating range').status, 'passed');
+  assert.equal(
+    sim.evaluateStep({ ...device, value: -1.6 }, 'Validate operating range').status,
+    'failed',
+  );
+  assert.equal(sim.allowsDevicePlan(device, 'control'), false);
+  const run = complete(device);
+  const otherUnits = structuredClone(run);
+  otherUnits.configuration.device.measurement.unit = 'cm';
+  assert.deepEqual(metrics.configurationChanges(run, otherUnits), ['Measurement profile']);
+  assert.equal(metrics.matchingStep(run, otherUnits, 0), false);
+  assert.ok(sim.isLabState({ ...sim.initialState(), devices: [device] }));
 });
 
 const evidenceFilename = path.resolve(__dirname, '../src/workbench/reportEvidence.ts');

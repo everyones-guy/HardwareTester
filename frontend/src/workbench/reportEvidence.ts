@@ -12,6 +12,7 @@ function evidence(run: TestRun) {
           profile: config.device.kind,
           adapter: config.device.adapter ?? null,
           setup: config.device.setup,
+          measurement: config.device.measurement,
           protocol: config.device.protocol,
           baudrate: config.device.adapter === 'serial' ? config.device.baudrate : undefined,
           fault: config.device.fault,

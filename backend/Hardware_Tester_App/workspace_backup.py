@@ -121,6 +121,7 @@ def device(item, snapshot=False):
         item.get("endpoint"),
         item.get("baudrate", 115200),
         item.get("setup"),
+        item.get("measurement"),
     )
     result["id"] = text(item.get("id"), "Device ID", 150)
     result["value"] = finite(item.get("value"))

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { LabState, TestRun } from './simulator';
-import { profiles } from './simulator';
+import { deviceProfile } from './simulator';
 import {
   configurationChanges,
   eligibleBaseline,
@@ -86,7 +86,7 @@ export default function ResultAnalysis({
     choices[0];
   const changes = reference ? configurationChanges(run, reference) : [];
   if (otherDevice) changes.unshift('Device target');
-  const unit = run.configuration ? profiles[run.configuration.device.kind].unit : '';
+  const unit = run.configuration ? deviceProfile(run.configuration.device).unit : '';
   const index = metric === 'elapsed' ? -1 : Number(metric);
   const range = index < 0 ? undefined : expectedRange(run.steps[index]);
   const metricUnit = index < 0 ? ' ms' : unit;
@@ -124,7 +124,7 @@ export default function ResultAnalysis({
     : 0;
   const expected = (r: TestRun, i: number) => {
     const e = expectedRange(r.steps[i]);
-    const u = r.configuration ? profiles[r.configuration.device.kind].unit : '';
+    const u = r.configuration ? deviceProfile(r.configuration.device).unit : '';
     return e ? `${number(e[0], u)} to ${number(e[1], u)}` : 'Not recorded';
   };
   return (
@@ -294,7 +294,7 @@ export default function ResultAnalysis({
                               <strong>
                                 {number(
                                   s?.observed,
-                                  r.configuration ? profiles[r.configuration.device.kind].unit : '',
+                                  r.configuration ? deviceProfile(r.configuration.device).unit : '',
                                 )}
                               </strong>
                               <small>Expected: {expected(r, i)}</small>

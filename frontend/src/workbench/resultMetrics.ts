@@ -53,6 +53,7 @@ export function configurationChanges(a: TestRun, b: TestRun): string[] {
   if (stable(ac.plan) !== stable(bc.plan)) changes.push('Plan version or steps');
   for (const [key, label] of [
     ['kind', 'Device profile'],
+    ['measurement', 'Measurement profile'],
     ['adapter', 'Transport adapter'],
     ['setup', 'Connection setup'],
     ['protocol', 'Protocol'],
@@ -115,7 +116,9 @@ export function matchingStep(a: TestRun, b: TestRun, index: number): boolean {
     !!b.steps[index] &&
     a.steps[index].name === b.steps[index].name &&
     action(a) === action(b) &&
-    a.configuration?.device.kind === b.configuration?.device.kind
+    a.configuration.device.kind === b.configuration.device.kind &&
+    a.configuration.device.measurement?.name === b.configuration.device.measurement?.name &&
+    a.configuration.device.measurement?.unit === b.configuration.device.measurement?.unit
   );
 }
 export const numeric = (value: number | undefined): value is number =>

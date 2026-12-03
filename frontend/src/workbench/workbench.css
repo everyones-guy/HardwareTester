@@ -1013,6 +1013,11 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.device-setup-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0 0.75rem;
+}
 .device-setup-actions {
   display: flex;
   justify-content: flex-end;

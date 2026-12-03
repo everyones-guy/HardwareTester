@@ -185,6 +185,7 @@ export default function AiTooling({
         <TestDraft
           key={draftTarget?.id ?? draftProfile}
           initialKind={draftTarget?.kind ?? draftProfile}
+          measurement={draftTarget?.measurement}
           onUsePlan={draftTarget ? (planId) => onUseDraft(draftTarget.id, planId) : undefined}
           scenarios={lab.scenarios ?? []}
           canSave={canAdmin && connected}
