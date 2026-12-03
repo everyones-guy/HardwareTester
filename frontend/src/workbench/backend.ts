@@ -123,6 +123,7 @@ export const labApiPath = (path: string) => `/api/lab${path}`;
 export const logReviewPath = '/ai/log-review';
 export const aiSuggestionsPath = '/ai/suggestions';
 export const aiEvaluationPath = '/ai/evaluation';
+export const aiCasesPath = `${aiEvaluationPath}/cases`;
 export const simulatorStressPath = '/suite-runs/stress';
 
 export interface AiConfig {
@@ -130,6 +131,7 @@ export interface AiConfig {
   limit: number;
   mode: 'simulated' | 'endpoint' | 'disabled';
   outputLimit: number;
+  modelId?: string | null;
 }
 
 export interface AiUsage {

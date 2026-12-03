@@ -261,6 +261,7 @@ def required_role(path, method):
             "/api/lab/ai/log-review",
             "/api/lab/ai/suggestions",
             "/api/lab/ai/connection-test",
+            "/api/lab/ai/evaluation/cases",
             "/api/lab/suite-runs/stress",
         )
         or path.endswith("/run")

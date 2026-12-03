@@ -200,7 +200,9 @@ export default function AiTooling({
           onCompare={onCompare}
         />
       )}
-      {tool === 'model' && <AiModelLab connected={connected} config={model} />}
+      {tool === 'model' && (
+        <AiModelLab connected={connected} config={model} canOperate={canOperate} />
+      )}
 
       {(tool === 'logs' || tool === 'stress') && (
         <div className={tool === 'logs' ? 'ai-tooling-grid' : undefined}>

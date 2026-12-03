@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import AiCaseEvaluation from './AiCaseEvaluation';
 import ApiAction from './ApiAction';
 import { aiEvaluationPath, workspaceRequest, type AiConfig, type AiUsage } from './backend';
+import { downloadJson } from './reportEvidence';
 
 interface Case {
   title: string;
@@ -23,9 +25,11 @@ interface Evaluation {
 export default function AiModelLab({
   connected,
   config,
+  canOperate,
 }: {
   connected: boolean;
   config?: AiConfig;
+  canOperate: boolean;
 }) {
   const [budget, setBudget] = useState(256);
   const [pending, setPending] = useState(false);
@@ -50,14 +54,7 @@ export default function AiModelLab({
 
   function exportReport() {
     if (!report) return;
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }),
-    );
-    const download = document.createElement('a');
-    download.href = url;
-    download.download = `hardwaretester-model-evaluation-${report.outputLimit}.json`;
-    download.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadJson(`hardwaretester-model-evaluation-${report.outputLimit}.json`, report);
   }
 
   const totals = report?.profiles.map((profile) => ({
@@ -78,14 +75,8 @@ export default function AiModelLab({
         within the same run while preserving the original event as evidence.
       </p>
       <p>
-        This evaluation always uses deterministic simulated replies. Token counts are estimates
-        based on text length. Match counts reflect the included fixtures.
-      </p>
-      <p>
-        {config?.mode === 'simulated'
-          ? 'The workspace also uses simulated replies for log review, suggestions, and connection checks.'
-          : 'Set LAB_AI_MODE to simulated on the Flask server to use fixture replies throughout AI Tooling.'}
-        {config && ` The workspace output cap is ${config.outputLimit} tokens per request.`}
+        The prompt comparison uses deterministic simulated replies. Token counts are estimates based
+        on text length. Match counts reflect the included fixtures.
       </p>
       <p>
         Start at 256 tokens, then try a lower cap and check the missed events to see where coverage
@@ -196,6 +187,7 @@ export default function AiModelLab({
           ))}
         </div>
       )}
+      <AiCaseEvaluation connected={connected} config={config} canOperate={canOperate} />
     </section>
   );
 }

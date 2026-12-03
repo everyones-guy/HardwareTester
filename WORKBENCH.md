@@ -52,13 +52,13 @@ The trend chart shows total elapsed milliseconds or a selected step reading over
 
 ## AI Tooling
 
-[Phase 1 release notes](docs/ai-tooling/PHASE-1.md) · [Phase 2 walkthrough](docs/ai-tooling/PHASE-2.md) · [Phase 3 walkthrough](docs/ai-tooling/PHASE-3.md) · [Phase roadmap](docs/ai-tooling/ROADMAP.md)
+[Phase 1 release notes](docs/ai-tooling/PHASE-1.md) · [Phase 2 walkthrough](docs/ai-tooling/PHASE-2.md) · [Phase 3 walkthrough](docs/ai-tooling/PHASE-3.md) · [Phase 4 walkthrough](docs/ai-tooling/PHASE-4.md) · [Phase roadmap](docs/ai-tooling/ROADMAP.md)
 
 The top tabs open focused views. Choose **Edit tabs** to check the sections you want in the top row. **More** contains unchecked tabs and any tabs that exceed the available width. Each dashboard remembers its tab choices and compact spacing in the current browser. In **Lab settings → Hardware**, the preferred profile and adapter prefill **Hardware setup** and **Add device**. The device form shows Simulation when physical adapters are unavailable.
 
 Hover over **Import inventory**, **Compare captures**, or **Generate provisioning plan** in Raspberry Pi inventories to see the HTTP method and endpoint. Use the nearby information button to open the same help with a keyboard or on a touchscreen.
 
-**Interpret logs and errors** examines the latest 40 workspace events. The default review filters for errors in the browser and adds explanations, including a note when an error belongs to an expected simulator fault. Operators and admins can opt into AI review for the current visit when Flask has a model configured. A review sends the selected log messages and severity levels to that endpoint and pairs each highlight with its original event.
+**Interpret logs and errors** examines the latest 40 workspace events. The default review filters for errors in the browser and adds explanations, including a note when an error belongs to an expected simulator fault. Operators and admins can opt into AI review for the current visit when Flask has model replies configured. In endpoint mode, the review sends selected log messages and severity levels to the model and pairs each highlight with its original event.
 
 **Create tests** generates a read-only test plan and sample readings at, within, and outside the selected operating limits. Reuse the profile, limits, and seed to regenerate the same fixtures. Download the draft and fixtures as JSON, or save the plan to the Flask Plan library with an admin account. A saved draft can open the suite editor with a selected emulator scenario and the expected pass or fail outcome.
 
@@ -68,7 +68,7 @@ Hover over **Import inventory**, **Compare captures**, or **Generate provisionin
 
 **Export shareable evidence** is available for finished run and suite reports. It includes the selected run results and captured settings. Suite evidence includes expected and actual outcomes for each attempt.
 
-Set `LAB_AI_MODE=simulated` for offline replies in log review, suggestions, and the connection check. **Model and token lab** always simulates replies and can compare prompt coverage and estimated token usage at different output caps.
+Set `LAB_AI_MODE=simulated` for offline replies in log review, suggestions, and the connection check. The full-versus-compact prompt comparison stays in simulation. **Validate a model on one fixture** can run entirely in simulation or make one request to the configured endpoint with a synthetic case. The report includes expected items found, missed items, and usage when the endpoint reports it.
 
 For an endpoint, configure Flask with `LAB_AI_MODE=endpoint`, `LAB_AI_MODEL` (the model identifier), `LAB_AI_BASE_URL` (the base URL for a Chat Completions-compatible server that accepts JSON-object responses), and, if needed, `LAB_AI_API_KEY`. The default base URL is `http://127.0.0.1:11434/v1` for native Flask and `http://host.docker.internal:11434/v1` for Docker Desktop. Set `LAB_AI_MAX_OUTPUT_TOKENS` to cap each reply. In Compose, set these variables before starting the backend.
 

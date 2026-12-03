@@ -1,6 +1,6 @@
 import io
 import json
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
 from Hardware_Tester_App import ai_model, create_app, log_review
@@ -67,6 +67,7 @@ def test_log_review_checks_role_limits_scope_and_validates_evidence(app, monkeyp
         "limit": 40,
         "mode": "endpoint",
         "outputLimit": 320,
+        "modelId": "test-model",
     }
     assert (
         viewer.post(
@@ -281,6 +282,18 @@ def test_simulated_mode_keeps_original_log_evidence_and_never_contacts_endpoint(
             assert response["usage"]["source"] == "estimate"
             assert response["usage"]["inputTokens"] > 0
             assert 0 < response["usage"]["outputTokens"] <= 128
+        fixture = client.post(
+            log_review.AI_CASES,
+            json={
+                "caseId": "intermittent-sensor",
+                "mode": "simulated",
+                "profile": "compact",
+                "outputLimit": 128,
+            },
+        ).json
+        assert fixture["endpoint"] is None
+        assert fixture["simulated"]["score"]["matched"] == 2
+        assert fixture["simulated"]["usage"]["source"] == "estimate"
     finally:
         lab.close()
 
@@ -324,3 +337,167 @@ def test_evaluation_compares_coverage_at_a_budget_without_provider_requests(
     )
     for invalid in ("0", "901", "bad", "1111"):
         assert viewer.get(f"{route}?outputLimit={invalid}").status_code == 400
+
+
+def test_case_evaluation_sends_one_synthetic_prompt_and_scores_evidence(
+    app, monkeypatch
+):
+    admin = app.test_client()
+    signed = setup(admin)
+    viewer, viewer_csrf = user(app, admin, signed["csrf"], "viewer")
+    operator, operator_csrf = user(app, admin, signed["csrf"], "operator")
+    lab = app.extensions["lab"]
+    lab.log("Private workspace log marker", "error")
+    sent = []
+
+    class Endpoint:
+        def open(self, request, timeout):
+            assert request.full_url == "http://127.0.0.1:11434/v1/chat/completions"
+            assert b"Private workspace log marker" not in request.data
+            payload = json.loads(request.data)
+            assert payload["max_tokens"] == 128
+            assert payload["model"] == "test-model"
+            context = json.loads(payload["messages"][-1]["content"])
+            sent.append(context)
+            if isinstance(context, list):
+                reply = {
+                    "highlights": [
+                        {"event": 1, "reason": "Check the reported reading."}
+                    ]
+                }
+            else:
+                assert context["context"]["adapter"] == "simulation"
+                reply = {
+                    "suggestions": [
+                        {"id": "baseline", "reason": "No passing runs yet."},
+                        {"id": "range", "reason": "Check the operating limits."},
+                    ]
+                }
+            return io.BytesIO(
+                json.dumps(
+                    {
+                        "choices": [{"message": {"content": json.dumps(reply)}}],
+                        "usage": {"prompt_tokens": 77, "completion_tokens": 21},
+                    }
+                ).encode()
+            )
+
+    monkeypatch.setattr(ai_model, "build_opener", lambda *args: Endpoint())
+    route = log_review.AI_CASES
+    assert len(viewer.get(route).json["cases"]) == 6
+    body = {
+        "caseId": "telemetry-restore",
+        "mode": "endpoint",
+        "profile": "compact",
+        "outputLimit": 128,
+    }
+    assert (
+        viewer.post(route, json=body, headers={"X-CSRF-Token": viewer_csrf}).status_code
+        == 403
+    )
+    headers = {"X-CSRF-Token": operator_csrf}
+    assert (
+        operator.post(
+            route, json={**body, "mode": "simulated"}, headers=headers
+        ).status_code
+        == 409
+    )
+    for invalid in (
+        {"outputLimit": 321},
+        {"caseId": "user-content"},
+        {"logs": ["private"]},
+        {"outputLimit": True},
+    ):
+        assert (
+            operator.post(route, json={**body, **invalid}, headers=headers).status_code
+            == 400
+        )
+    assert not sent
+
+    result = operator.post(route, json=body, headers=headers).json
+    assert result["model"] == "test-model"
+    assert result["simulated"]["score"]["matched"] == 2
+    assert result["simulated"]["usage"]["source"] == "estimate"
+    assert result["endpoint"]["usage"] == {
+        "source": "provider",
+        "inputTokens": 77,
+        "outputTokens": 21,
+    }
+    assert result["endpoint"]["score"]["missed"] == ["Valve output restoration failed."]
+    assert len(sent) == 1
+    assert [row["event"] for row in sent[0]] == [1, 5, 6]
+
+    advice = operator.post(
+        route, json={**body, "caseId": "simulator-recovery"}, headers=headers
+    ).json
+    assert advice["profile"] is None
+    assert advice["endpoint"]["score"]["missed"] == [
+        log_review.TEST_OPTIONS["recovery"]
+    ]
+    assert advice["endpoint"]["score"]["extra"] == 1
+    assert len(sent) == 2
+
+
+def test_case_evaluation_keeps_safe_endpoint_failure_details(app, monkeypatch):
+    client = app.test_client()
+    signed = setup(client)
+    failures = (
+        (401, "The model server rejected the configured API key."),
+        (
+            404,
+            "The model server could not find the endpoint or model. Check the base URL and model ID.",
+        ),
+        (429, "The model server is rate-limiting requests."),
+        ("timeout", "The model server timed out."),
+        ("length", "The model reached the output token limit."),
+        (
+            "bad-schema",
+            "The model returned invalid log highlights. Try again or review errors by level.",
+        ),
+    )
+
+    class Endpoint:
+        def open(self, request, timeout):
+            assert timeout == ai_model.MODEL_TIMEOUT
+            if isinstance(failure, int):
+                raise HTTPError(
+                    request.full_url, failure, "Private response marker", {}, None
+                )
+            if failure == "timeout":
+                raise URLError(TimeoutError("Private response marker"))
+            choice = {
+                "finish_reason": failure,
+                "message": {"content": '{"highlights":[{"event":900,"reason":"bad"}]}'},
+            }
+            return io.BytesIO(
+                json.dumps(
+                    {
+                        "choices": [choice],
+                        "usage": {"prompt_tokens": 12, "completion_tokens": 7},
+                    }
+                ).encode()
+            )
+
+    monkeypatch.setattr(ai_model, "build_opener", lambda *args: Endpoint())
+    for failure, message in failures:
+        response = client.post(
+            log_review.AI_CASES,
+            json={
+                "caseId": "healthy-baseline",
+                "mode": "endpoint",
+                "profile": "full",
+                "outputLimit": 64,
+            },
+            headers={"X-CSRF-Token": signed["csrf"]},
+        )
+        assert response.status_code == 200
+        assert response.json["simulated"]["status"] == "completed"
+        result = response.json["endpoint"]
+        assert result["status"] == "failed"
+        assert result["error"] == message
+        assert b"Private response marker" not in response.data
+        assert result["usage"] == (
+            {"source": "provider", "inputTokens": 12, "outputTokens": 7}
+            if failure in ("length", "bad-schema")
+            else None
+        )

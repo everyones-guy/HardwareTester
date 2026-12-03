@@ -11,6 +11,13 @@ from .lab import LabError
 MIN_OUTPUT_TOKENS = 64
 MAX_OUTPUT_TOKENS = 900
 RESPONSE_LIMIT = 64 * 1024
+MODEL_TIMEOUT = 20
+
+
+class ModelError(LabError):
+    def __init__(self, message, usage=None):
+        super().__init__(message, 502)
+        self.usage = usage
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -62,13 +69,14 @@ def request_body(model, instructions, context, limit):
 
 
 def decode_response(content, source):
+    usage = None
     try:
         if len(content) > RESPONSE_LIMIT:
             raise ValueError("Model response is too large")
         envelope = json.loads(content)
-        reply = json.loads(envelope["choices"][0]["message"]["content"])
+        if not isinstance(envelope, dict):
+            raise ValueError("Missing completion envelope")
         report = envelope.get("usage")
-        usage = None
         if isinstance(report, dict):
             prompt, completion = report.get("prompt_tokens"), report.get(
                 "completion_tokens"
@@ -83,9 +91,16 @@ def decode_response(content, source):
                     "inputTokens": prompt,
                     "outputTokens": completion,
                 }
-        return reply, usage
+        choice = envelope["choices"][0]
+        if not isinstance(choice, dict):
+            raise ValueError("Missing completion choice")
+        if choice.get("finish_reason") == "length":
+            raise ModelError("The model reached the output token limit.", usage)
+        return json.loads(choice["message"]["content"]), usage
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise LabError("The model did not return a valid JSON response.", 502) from exc
+        raise ModelError(
+            "The model did not return a valid JSON response.", usage
+        ) from exc
 
 
 def model_json(endpoint, model, key, instructions, context, limit):
@@ -102,7 +117,7 @@ def model_json(endpoint, model, key, instructions, context, limit):
     )
     try:
         with build_opener(ProxyHandler({}), NoRedirect()).open(
-            request, timeout=20
+            request, timeout=MODEL_TIMEOUT
         ) as response:
             content = response.read(RESPONSE_LIMIT + 1)
     except HTTPError as exc:
@@ -112,9 +127,11 @@ def model_json(endpoint, model, key, instructions, context, limit):
             404: "The model server could not find the endpoint or model. Check the base URL and model ID.",
             429: "The model server is rate-limiting requests.",
         }.get(exc.code, "The model server rejected the request.")
-        raise LabError(failure, 502) from exc
+        raise ModelError(failure) from exc
     except (URLError, OSError, HTTPException) as exc:
-        raise LabError(
-            "Could not reach the configured model or complete the request.", 502
+        if isinstance(getattr(exc, "reason", exc), TimeoutError):
+            raise ModelError("The model server timed out.") from exc
+        raise ModelError(
+            "Could not reach the configured model or complete the request."
         ) from exc
     return decode_response(content, "provider")
