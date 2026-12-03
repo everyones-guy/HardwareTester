@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import AiTokenUsage from './AiTokenUsage';
 import ApiAction from './ApiAction';
-import { aiSuggestionsPath, workspaceRequest } from './backend';
+import { aiSuggestionsPath, workspaceRequest, type AiConfig, type AiUsage } from './backend';
 import { type HardwareAdapter, readHardwarePreferences } from './HardwarePreferences';
 import { type DeviceKind, type LabState, profiles } from './simulator';
 
@@ -10,23 +11,27 @@ type AdviceRequest =
   { task: 'tests'; deviceId: string } | { task: 'setup'; profile: DeviceKind; adapter: Adapter };
 
 type Suggestion = { id: string; title: string; reason: string };
+type AdviceResult = { suggestions: Suggestion[]; mode: AiConfig['mode']; usage: AiUsage | null };
 
-function ModelAdvice({ request, available }: { request: AdviceRequest; available: boolean }) {
-  const [suggestions, setSuggestions] = useState<Suggestion[]>();
+function ModelAdvice({
+  request,
+  available,
+  simulated,
+}: {
+  request: AdviceRequest;
+  available: boolean;
+  simulated: boolean;
+}) {
+  const [result, setResult] = useState<AdviceResult>();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
   async function ask() {
     setError('');
-    setSuggestions(undefined);
+    setResult(undefined);
     setPending(true);
     try {
-      const result = await workspaceRequest<{ suggestions: Suggestion[] }>(
-        aiSuggestionsPath,
-        'POST',
-        request,
-      );
-      setSuggestions(result.suggestions);
+      setResult(await workspaceRequest<AdviceResult>(aiSuggestionsPath, 'POST', request));
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not get AI suggestions.');
     } finally {
@@ -39,9 +44,11 @@ function ModelAdvice({ request, available }: { request: AdviceRequest; available
       <h3>AI suggestions</h3>
       <p>
         {available
-          ? request.task === 'tests'
-            ? 'Sends the device profile, adapter, connection status, and recent result counts to the configured model.'
-            : 'Sends the selected profile and adapter to the configured model.'
+          ? simulated
+            ? 'The simulator prioritizes checklist options without contacting a provider.'
+            : request.task === 'tests'
+              ? 'Sends the device profile, adapter, connection status, and recent result counts to the configured model.'
+              : 'Sends the selected profile and adapter to the configured model.'
           : 'Connect a configured Flask model with operator access to ask for additional suggestions.'}
       </p>
       <ApiAction
@@ -54,25 +61,45 @@ function ModelAdvice({ request, available }: { request: AdviceRequest; available
           disabled={!available || pending}
           onClick={() => void ask()}
         >
-          {pending ? 'Getting suggestions…' : 'Get AI suggestions'}
+          {pending
+            ? 'Getting suggestions…'
+            : simulated
+              ? 'Get simulated suggestions'
+              : 'Get AI suggestions'}
         </button>
       </ApiAction>
       {error && <p role="alert">{error}</p>}
-      {suggestions && (
-        <ul aria-label="Suggested actions">
-          {suggestions.map((item) => (
-            <li key={item.id}>
-              <strong>{item.title}</strong>
-              <p>{item.reason}</p>
-            </li>
-          ))}
-        </ul>
+      {result && (
+        <>
+          {result.mode === 'simulated' && <p role="status">Simulated suggestions</p>}
+          <AiTokenUsage usage={result.usage} />
+          {result.suggestions.length ? (
+            <ul aria-label="Suggested actions">
+              {result.suggestions.map((item) => (
+                <li key={item.id}>
+                  <strong>{item.title}</strong>
+                  <p>{item.reason}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>The model returned no suggestions for this selection.</p>
+          )}
+        </>
       )}
     </div>
   );
 }
 
-export function TestSuggestions({ lab, aiAvailable }: { lab: LabState; aiAvailable: boolean }) {
+export function TestSuggestions({
+  lab,
+  aiAvailable,
+  simulated,
+}: {
+  lab: LabState;
+  aiAvailable: boolean;
+  simulated: boolean;
+}) {
   const [selectedId, setSelectedId] = useState('');
   const device = lab.devices.find((entry) => entry.id === selectedId) ?? lab.devices[0];
   const finished = lab.runs.filter(
@@ -134,6 +161,7 @@ export function TestSuggestions({ lab, aiAvailable }: { lab: LabState; aiAvailab
             key={device.id}
             request={{ task: 'tests', deviceId: device.id }}
             available={aiAvailable}
+            simulated={simulated}
           />
         </>
       ) : (
@@ -198,7 +226,13 @@ function SetupChecklist({ adapter }: { adapter: Adapter }) {
   );
 }
 
-export function HardwareSetup({ aiAvailable }: { aiAvailable: boolean }) {
+export function HardwareSetup({
+  aiAvailable,
+  simulated,
+}: {
+  aiAvailable: boolean;
+  simulated: boolean;
+}) {
   const [profile, setProfile] = useState(() => readHardwarePreferences().profile);
   const [adapter, setAdapter] = useState(() => readHardwarePreferences().adapter);
   const selection = `${profile}-${adapter}`;
@@ -246,6 +280,7 @@ export function HardwareSetup({ aiAvailable }: { aiAvailable: boolean }) {
         key={selection}
         request={{ task: 'setup', profile, adapter }}
         available={aiAvailable}
+        simulated={simulated}
       />
     </section>
   );

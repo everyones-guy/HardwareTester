@@ -117,7 +117,21 @@ function labAuthorization() {
 export const labApiPath = (path: string) => `/api/lab${path}`;
 export const logReviewPath = '/ai/log-review';
 export const aiSuggestionsPath = '/ai/suggestions';
+export const aiEvaluationPath = '/ai/evaluation';
 export const simulatorStressPath = '/suite-runs/stress';
+
+export interface AiConfig {
+  configured: boolean;
+  limit: number;
+  mode: 'simulated' | 'endpoint' | 'disabled';
+  outputLimit: number;
+}
+
+export interface AiUsage {
+  source: 'estimate' | 'provider';
+  inputTokens: number;
+  outputTokens: number;
+}
 
 async function requestLab<T>(path = '', method = 'GET', data?: unknown): Promise<T> {
   const multipart = data instanceof FormData;

@@ -106,23 +106,23 @@ const guides: { id: string; title: string; steps: GuideStep[] }[] = [
     title: 'Connect an LLM and configure tokens',
     steps: [
       {
-        title: 'Identify the model and endpoint',
-        body: 'Start a model server or gateway that supports Chat Completions and JSON-object responses. Find the installed model ID and the base URL that Flask can reach. Include /v1 if your server uses it. HardwareTester adds /chat/completions for you.',
+        title: 'Choose a reply mode',
+        body: 'For the offline walkthrough, use simulated replies. For an endpoint, find the model ID and base URL of a server that supports Chat Completions and JSON-object responses. Include /v1 if your server uses it. HardwareTester adds /chat/completions.',
       },
       {
         title: 'Configure the Flask environment',
-        body: 'Replace the model ID and base URL with the values for your model server. These defaults point to a server on the Windows host.',
+        body: 'Choose the reply mode and where Flask runs, then use the matching environment example. For an endpoint, replace the model ID and base URL. Set LAB_AI_MAX_OUTPUT_TOKENS to limit the length of each reply.',
         environment: true,
       },
       {
         title: 'Put each token in the right place',
-        body: 'LAB_AI_API_KEY belongs to the Flask process. It authenticates requests from Flask to the model server and can be empty for a local model server that accepts requests without a key. LAB_API_TOKEN is a separate optional token for requests from this browser to Flask. If you configured it on Flask, enter the matching value in Lab settings under Backend API token. Account sign-in uses the workspace account.',
+        body: 'Simulated replies use no model API key. For an endpoint that requires one, set LAB_AI_API_KEY on Flask. LAB_API_TOKEN is a separate optional token for browser requests to Flask. If you configured one, enter the matching value in Lab settings under Backend API token.',
         destination: '/settings?tab=engine',
         link: 'Open engine settings',
       },
       {
-        title: 'Verify the connection',
-        body: 'After restarting Flask, refresh the configuration status and test the model. A successful check confirms that Flask can reach the endpoint and the model can return JSON.',
+        title: 'Verify a reply',
+        body: 'After restarting Flask, refresh the configuration status and run the reply check. A simulated result confirms the local JSON reply path. An endpoint result confirms that Flask reached the model and received the expected JSON.',
         connection: true,
       },
     ],

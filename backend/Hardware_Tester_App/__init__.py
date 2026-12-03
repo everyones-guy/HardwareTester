@@ -34,6 +34,8 @@ def create_app(config_name="development", overrides=None, **kwargs):
         LAB_AI_BASE_URL=os.environ.get("LAB_AI_BASE_URL", "http://127.0.0.1:11434/v1"),
         LAB_AI_MODEL=os.environ.get("LAB_AI_MODEL", ""),
         LAB_AI_API_KEY=os.environ.get("LAB_AI_API_KEY", ""),
+        LAB_AI_MODE=os.environ.get("LAB_AI_MODE", "endpoint"),
+        LAB_AI_MAX_OUTPUT_TOKENS=os.environ.get("LAB_AI_MAX_OUTPUT_TOKENS", "900"),
         LAB_ALLOWED_ORIGINS=os.environ.get(
             "LAB_ALLOWED_ORIGINS",
             "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080",

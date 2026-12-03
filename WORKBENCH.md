@@ -52,7 +52,7 @@ The trend chart shows total elapsed milliseconds or a selected step reading over
 
 ## AI Tooling
 
-[Phase 1 release notes](docs/ai-tooling/PHASE-1.md) · [Phase roadmap](docs/ai-tooling/ROADMAP.md)
+[Phase 1 release notes](docs/ai-tooling/PHASE-1.md) · [Phase 2 walkthrough](docs/ai-tooling/PHASE-2.md) · [Phase roadmap](docs/ai-tooling/ROADMAP.md)
 
 The top tabs open focused views. Choose **Edit tabs** to check the sections you want in the top row. **More** contains unchecked tabs and any tabs that exceed the available width. Each dashboard remembers its tab choices and compact spacing in the current browser. In **Lab settings → Hardware**, the preferred profile and adapter prefill **Hardware setup** and **Add device**. The device form shows Simulation when physical adapters are unavailable.
 
@@ -66,9 +66,11 @@ Hover over **Import inventory**, **Compare captures**, or **Generate provisionin
 
 **Test suggestions** uses a selected device and its recorded runs to recommend checks. **Hardware setup** provides a checklist for Simulation, Serial, or MQTT and links to Devices and the test builder. With an AI model configured, both tools can ask the model to prioritize the supplied checklist options. The model receives the selected profile and adapter. Test suggestions also sends connection status and counts of recorded outcomes.
 
-Configure Flask with `LAB_AI_MODEL` (the model identifier), `LAB_AI_BASE_URL` (the base URL for a Chat Completions-compatible server that accepts JSON-object responses), and, if needed, `LAB_AI_API_KEY`. The default base URL is `http://127.0.0.1:11434/v1` for native Flask and `http://host.docker.internal:11434/v1` for Docker Desktop. In Compose, set these variables before starting the backend. The AI checkbox becomes available when the model and endpoint are configured.
+Set `LAB_AI_MODE=simulated` for offline replies in log review, suggestions, and the connection check. **Model and token lab** always simulates replies and can compare prompt coverage and estimated token usage at different output caps.
 
-Open **AI Tooling → Walkthroughs → Connect an LLM and configure tokens** for environment examples and the connection test. Keep the model server's key in Flask's `LAB_AI_API_KEY`. If your Flask workspace requires its own `LAB_API_TOKEN`, enter that value separately in **Lab settings → Engine**. The connection test sends a single JSON prompt through the configured model endpoint.
+For an endpoint, configure Flask with `LAB_AI_MODE=endpoint`, `LAB_AI_MODEL` (the model identifier), `LAB_AI_BASE_URL` (the base URL for a Chat Completions-compatible server that accepts JSON-object responses), and, if needed, `LAB_AI_API_KEY`. The default base URL is `http://127.0.0.1:11434/v1` for native Flask and `http://host.docker.internal:11434/v1` for Docker Desktop. Set `LAB_AI_MAX_OUTPUT_TOKENS` to cap each reply. In Compose, set these variables before starting the backend.
+
+Open **AI Tooling → Walkthroughs → Connect an LLM and configure tokens** for environment examples and a reply check. Keep the model server's key in Flask's `LAB_AI_API_KEY`. If your Flask workspace requires its own `LAB_API_TOKEN`, enter that value separately in **Lab settings → Engine**.
 
 **Simulator stress test** runs five attempts on a connected simulated device. It covers a baseline, delayed responses, invalid readings, timeout, and recovery. The existing validation runner records each attempt and restores the simulator settings after completion or cancellation. Open **Validation suites** to inspect the detailed report.
 

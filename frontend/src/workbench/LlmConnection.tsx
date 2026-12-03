@@ -1,14 +1,33 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import AiTokenUsage from './AiTokenUsage';
 import ApiAction from './ApiAction';
-import { workspaceRequest } from './backend';
+import { workspaceRequest, type AiConfig, type AiUsage } from './backend';
 
 const connectionPath = '/ai/connection-test';
 
 export function LlmEnvironmentExample() {
   const [docker, setDocker] = useState(true);
+  const [simulated, setSimulated] = useState(true);
+  const example = simulated
+    ? docker
+      ? 'LAB_AI_MODE=simulated'
+      : "$env:LAB_AI_MODE = 'simulated'"
+    : docker
+      ? 'LAB_AI_MODE=endpoint\nLAB_AI_BASE_URL=http://host.docker.internal:11434/v1\nLAB_AI_MODEL=<model-id>\nLAB_AI_API_KEY='
+      : "$env:LAB_AI_MODE = 'endpoint'\n$env:LAB_AI_BASE_URL = 'http://127.0.0.1:11434/v1'\n$env:LAB_AI_MODEL = '<model-id>'\n$env:LAB_AI_API_KEY = ''";
   return (
     <div>
+      <label>
+        Reply mode
+        <select
+          value={simulated ? 'simulated' : 'endpoint'}
+          onChange={(event) => setSimulated(event.target.value === 'simulated')}
+        >
+          <option value="simulated">Simulated replies (no API key)</option>
+          <option value="endpoint">Model endpoint</option>
+        </select>
+      </label>
       <label>
         Where Flask runs
         <select
@@ -20,11 +39,7 @@ export function LlmEnvironmentExample() {
         </select>
       </label>
       <pre className="ai-tooling-config">
-        <code>
-          {docker
-            ? 'LAB_AI_BASE_URL=http://host.docker.internal:11434/v1\nLAB_AI_MODEL=<model-id>\nLAB_AI_API_KEY='
-            : "$env:LAB_AI_BASE_URL = 'http://127.0.0.1:11434/v1'\n$env:LAB_AI_MODEL = '<model-id>'\n$env:LAB_AI_API_KEY = ''"}
-        </code>
+        <code>{example}</code>
       </pre>
       <p>
         {docker
@@ -42,20 +57,20 @@ export function LlmConnectionCheck({
   connected: boolean;
   canOperate: boolean;
 }) {
-  const [configured, setConfigured] = useState<boolean>();
+  const [config, setConfig] = useState<AiConfig>();
   const [refresh, setRefresh] = useState(0);
   const [statusError, setStatusError] = useState('');
-  const [result, setResult] = useState<{ ok: boolean; detail: string }>();
+  const [result, setResult] = useState<{ ok: boolean; detail: string; usage?: AiUsage | null }>();
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    setConfigured(undefined);
+    setConfig(undefined);
     setStatusError('');
     if (!connected) return;
     let current = true;
-    void workspaceRequest<{ configured: boolean }>('/ai/config')
+    void workspaceRequest<AiConfig>('/ai/config')
       .then((info) => {
-        if (current) setConfigured(info.configured);
+        if (current) setConfig(info);
       })
       .catch((cause: unknown) => {
         if (current)
@@ -72,8 +87,18 @@ export function LlmConnectionCheck({
     setResult(undefined);
     setPending(true);
     try {
-      await workspaceRequest<{ connected: boolean }>(connectionPath, 'POST', {});
-      setResult({ ok: true, detail: 'Connection verified. The model returned the expected JSON.' });
+      const { mode, usage } = await workspaceRequest<{
+        mode: AiConfig['mode'];
+        usage: AiUsage | null;
+      }>(connectionPath, 'POST', {});
+      setResult({
+        ok: true,
+        detail:
+          mode === 'simulated'
+            ? 'The simulator returned the expected JSON.'
+            : 'Connection verified. The model returned the expected JSON.',
+        usage,
+      });
     } catch (cause) {
       setResult({
         ok: false,
@@ -88,13 +113,17 @@ export function LlmConnectionCheck({
     <div className="ai-tooling-results">
       {connected ? (
         <p role="status">
-          {configured === undefined
+          {!config
             ? statusError
               ? 'Flask AI status unavailable.'
               : 'Reading Flask configuration…'
-            : configured
-              ? 'Flask has a model and endpoint configured.'
-              : 'Flask needs a model ID and a valid base URL.'}
+            : config.mode === 'simulated'
+              ? 'Simulated model replies are enabled.'
+              : config.mode === 'disabled'
+                ? 'Model replies are disabled on the Flask server.'
+                : config.configured
+                  ? 'Flask has a model and endpoint configured.'
+                  : 'Flask needs a model ID and a valid base URL.'}
         </p>
       ) : (
         <p>
@@ -102,8 +131,10 @@ export function LlmConnectionCheck({
         </p>
       )}
       <p>
-        The check sends one small JSON prompt to the configured model endpoint. Operators and admins
-        can run it.
+        {config?.mode === 'simulated'
+          ? 'The check runs one small JSON prompt through the offline simulator.'
+          : 'The check sends one small JSON prompt to the configured model endpoint.'}{' '}
+        Operators and admins can run it.
       </p>
       <div className="ai-tooling-actions">
         <ApiAction
@@ -113,10 +144,14 @@ export function LlmConnectionCheck({
         >
           <button
             className="button primary"
-            disabled={!connected || !canOperate || !configured || pending}
+            disabled={!connected || !canOperate || !config?.configured || pending}
             onClick={() => void testConnection()}
           >
-            {pending ? 'Checking connection…' : 'Test model connection'}
+            {pending
+              ? 'Checking reply…'
+              : config?.mode === 'simulated'
+                ? 'Test simulated reply'
+                : 'Test model connection'}
           </button>
         </ApiAction>
         <button
@@ -132,6 +167,7 @@ export function LlmConnectionCheck({
       </div>
       {statusError && <p role="alert">{statusError}</p>}
       {result && <p role={result.ok ? 'status' : 'alert'}>{result.detail}</p>}
+      <AiTokenUsage usage={result?.usage ?? null} />
     </div>
   );
 }
