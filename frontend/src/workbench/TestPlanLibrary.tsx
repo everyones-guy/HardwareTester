@@ -5,7 +5,7 @@ import './plan-library.css';
 import { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { PlanStep, SavedPlan, ServerResponse } from './backend';
-import { LabState } from './simulator';
+import { LabState, profiles } from './simulator';
 
 const planTabs = [
   ['overview', 'Overview'],
@@ -21,7 +21,7 @@ const actions = {
   assert_equal: 'Check expected value',
   wait: 'Wait for response to settle',
 };
-function changeAction(action: keyof typeof actions): PlanStep {
+function changeAction(action: keyof typeof actions, kind: SavedPlan['kind']): PlanStep {
   return {
     name: actions[action],
     action,
@@ -31,7 +31,7 @@ function changeAction(action: keyof typeof actions): PlanStep {
       : action === 'assert_equal'
         ? { value: 0, tolerance: 0 }
         : action === 'assert_range'
-          ? { min: 0, max: 50 }
+          ? { min: 0, max: profiles[kind].max }
           : {}),
   };
 }
@@ -76,6 +76,11 @@ export default function TestPlanLibrary({
     });
   const problems = steps.map((s) => {
     if (!s.name.trim()) return 'Give this step a name.';
+    if (
+      profiles[kind].control === null &&
+      (s.action === 'set' || s.action === 'ui_input' || s.action === 'ui_confirm')
+    )
+      return 'This device profile supports read-only steps.';
     const valid = (n: number | undefined, min = -1e9, max = 1e9) =>
       n !== undefined && Number.isFinite(n) && n >= min && n <= max;
     if (s.action === 'wait')
@@ -85,7 +90,7 @@ export default function TestPlanLibrary({
       return 'Enter a finite output or expected value.';
     if (
       s.action === 'set' &&
-      (!valid(s.value, 0, kind === 'temperature' ? 50 : kind === 'valve' ? 100 : 1) ||
+      (!valid(s.value, 0, profiles[kind].max) ||
         (kind === 'relay' && s.value !== 0 && s.value !== 1))
     )
       return 'Output is outside the device profile limits.';
@@ -182,9 +187,11 @@ export default function TestPlanLibrary({
               value={kind}
               onChange={(e) => setKind(e.target.value as SavedPlan['kind'])}
             >
-              <option value="temperature">Temperature sensor</option>
-              <option value="valve">Valve</option>
-              <option value="relay">Relay</option>
+              {Object.entries(profiles).map(([id, profile]) => (
+                <option key={id} value={id}>
+                  {profile.name}
+                </option>
+              ))}
             </select>
           </label>
           <p>
@@ -237,13 +244,19 @@ export default function TestPlanLibrary({
                     onChange={(e) =>
                       setSteps((previous) =>
                         previous.map((step, j) =>
-                          j === i ? changeAction(e.target.value as keyof typeof actions) : step,
+                          j === i
+                            ? changeAction(e.target.value as keyof typeof actions, kind)
+                            : step,
                         ),
                       )
                     }
                   >
                     {Object.entries(actions).map(([id, label]) => (
-                      <option key={id} value={id}>
+                      <option
+                        key={id}
+                        value={id}
+                        disabled={id === 'set' && profiles[kind].control === null}
+                      >
                         {label}
                       </option>
                     ))}

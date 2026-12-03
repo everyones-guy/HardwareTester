@@ -1,7 +1,8 @@
 import SavedScenarioLibrary, { scenarioBehaviors } from './SavedScenarioLibrary';
 import { FiChevronDown } from 'react-icons/fi';
 import { useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { addNewOption } from './DeviceSetupWizard';
 import { Device, LabState } from './simulator';
 import { ServerResponse } from './backend';
 import './scenarios.css';
@@ -30,16 +31,29 @@ export function ScenarioControls({
   device,
   lab,
   enabled,
+  canCreate = false,
   serverMode,
   action,
 }: {
   device: Device;
   lab: LabState;
   enabled: boolean;
+  canCreate?: boolean;
   serverMode: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
 }) {
-  const [chosen, setChosen] = useState('');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const selection = location.state?.scenarioSelection;
+  const [chosen, setChosen] = useState(() =>
+    selection?.deviceId === device.id && typeof selection?.scenarioId === 'string'
+      ? selection.scenarioId
+      : '',
+  );
+  const returnTo =
+    canCreate && (location.pathname === '/devices' || location.pathname === '/tests')
+      ? { path: location.pathname, search: location.search, deviceId: device.id }
+      : undefined;
   const scenario = device.scenario;
   const total = scenario?.frames.reduce((n, f) => n + f.count, 0) ?? 0;
   return (
@@ -59,7 +73,11 @@ export function ScenarioControls({
             <select
               aria-label="Choose emulator scenario"
               value={chosen}
-              onChange={(e) => setChosen(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value === addNewOption && returnTo)
+                  navigate('/scenarios?tab=editor', { state: { scenarioReturn: returnTo } });
+                else setChosen(e.target.value);
+              }}
               disabled={!enabled}
             >
               <option value="">Choose a scenario…</option>
@@ -68,6 +86,7 @@ export function ScenarioControls({
                   {s.name} · v{s.version}
                 </option>
               ))}
+              {returnTo && <option value={addNewOption}>Add new scenario…</option>}
             </select>
           </label>
           <button
@@ -148,6 +167,8 @@ export default function ScenarioLibrary({
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
 }) {
   const { tab, show } = useDashboardTab(scenarioTabs);
+  const navigate = useNavigate();
+  const returnTo = useLocation().state?.scenarioReturn;
   const [name, setName] = useState('My recovery scenario');
   const [description, setDescription] = useState('');
   const [frames, setFrames] = useState<ScenarioFrame[]>([
@@ -430,6 +451,27 @@ export default function ScenarioLibrary({
                   { name, description, frames, version: editing?.version },
                 );
                 if (result) {
+                  if (
+                    !editing &&
+                    result.scenarioId &&
+                    (returnTo?.path === '/devices' || returnTo?.path === '/tests')
+                  ) {
+                    navigate(
+                      {
+                        pathname: returnTo.path,
+                        search: typeof returnTo.search === 'string' ? returnTo.search : '',
+                      },
+                      {
+                        state: {
+                          scenarioSelection: {
+                            deviceId: returnTo.deviceId,
+                            scenarioId: result.scenarioId,
+                          },
+                        },
+                      },
+                    );
+                    return;
+                  }
                   setRevealId(result.scenarioId ?? editing?.id ?? '');
                   setRevealVersion((previous) => previous + 1);
                   reset();

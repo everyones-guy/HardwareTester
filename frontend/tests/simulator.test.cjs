@@ -21,6 +21,19 @@ test('all profiles pass health checks when connected', () => {
     assert.equal(sim.finishRun(run).status, 'passed');
   }
 });
+test('pressure and gateway recipes allow telemetry while rejecting control plans', () => {
+  const pressure = sim.createDevice('pressure', 'Gauge', 'serial');
+  const gateway = sim.createDevice('relay', 'Telemetry relay', 'ble-gateway');
+  assert.equal(pressure.value, 350);
+  assert.equal(sim.telemetry({ ...pressure, fault: 'out-of-range' }, 0), 1200);
+  assert.equal(sim.createRun(pressure, 'smoke').configuration.device.setup, 'serial');
+  for (const device of [pressure, gateway]) {
+    assert.throws(() => sim.createRun(device, 'control'), /read-only/);
+    assert.equal(sim.allowsDevicePlan(device, 'custom', [{ action: 'set' }]), false);
+    assert.equal(sim.allowsDevicePlan(device, 'custom', [{ action: 'read' }]), true);
+  }
+  assert.ok(sim.isLabState({ ...sim.initialState(), devices: [pressure, gateway] }));
+});
 test('transport timeout fails a check rather than producing a success', () => {
   const device = { ...sim.createDevice('temperature'), connected: true, fault: 'timeout' };
   assert.equal(sim.evaluateStep(device, 'Read telemetry').status, 'failed');

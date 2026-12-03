@@ -15,3 +15,7 @@ Named setup presets and adapter checklists lead into a read-only baseline and co
 ## Phase 4 · Model endpoint validation
 
 Run one synthetic log review or suggestion case against the configured endpoint and compare the scores with the simulator. Download the model ID, output cap, reported usage, missed items, and any reply errors. The [Phase 4 walkthrough](PHASE-4.md) covers setup, controlled endpoint testing, and how to interpret the results.
+
+## Phase 5 · Guided device setup
+
+Create devices, plans, scenarios, and suites from the dropdowns where they’re used. Set up pressure gauges and distinguish the device’s profile from its connection method. Use native serial and MQTT or guide a Bluetooth LE, OBD-II, or HTTP telemetry gateway through MQTT. [Phase 5 walkthrough](PHASE-5.md)

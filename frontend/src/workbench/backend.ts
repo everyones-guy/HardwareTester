@@ -1,4 +1,4 @@
-import { isLabState, LabState } from './simulator';
+import { isLabState, type DeviceKind, LabState } from './simulator';
 import { csrfToken } from './Accounts';
 export interface Peripheral {
   id: string;
@@ -49,7 +49,7 @@ export interface SavedPlan {
   id: string;
   name: string;
   description: string;
-  kind: 'temperature' | 'valve' | 'relay';
+  kind: DeviceKind;
   version: number;
   steps: PlanStep[];
   uiSource?: UiPlanSource;
@@ -77,7 +77,7 @@ export interface ValidationSuite {
   version: number;
   name: string;
   description: string;
-  kind: 'temperature' | 'valve' | 'relay';
+  kind: DeviceKind;
   planId: string;
   cases: SuiteCase[];
 }

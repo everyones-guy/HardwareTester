@@ -46,6 +46,98 @@ def test_faults_fail(app, fault):
     assert lab.snapshot()["runs"][0]["status"] == "failed"
 
 
+def test_pressure_setup_reads_saved_range_and_preserves_recipe_in_snapshots(app):
+    client = app.test_client()
+    lab = app.extensions["lab"]
+    response = post(
+        client,
+        "/devices",
+        {"name": "Bench gauge", "kind": "pressure", "setup": "serial"},
+    )
+    assert response.status_code == 201
+    identity = response.json["deviceId"]
+    device = lab.device(identity)
+    assert device["value"] == 350
+    assert not device["connected"]
+    assert device["setup"] == "serial"
+    assert lab.device(identity)["adapter"] == "simulation"
+    assert (
+        post(client, f"/devices/{identity}/connection", {"connected": True}).status_code
+        == 200
+    )
+    assert post(client, f"/devices/{identity}/command", {"value": 1}).status_code == 409
+    assert (
+        post(client, "/runs", {"deviceId": identity, "plan": "control"}).status_code
+        == 409
+    )
+    run_id = post(client, "/runs", {"deviceId": identity, "plan": "smoke"}).json[
+        "runId"
+    ]
+    while lab.active:
+        lab.advance()
+    run = next(item for item in lab.snapshot()["runs"] if item["id"] == run_id)
+    assert run["status"] == "passed"
+    assert run["configuration"]["device"]["setup"] == "serial"
+    assert run["steps"][-1]["expected"] == {"min": 0, "max": 1000}
+    lab.fault(identity, "out-of-range")
+    lab.diagnose(identity)
+    assert device["diagnostics"][0]["status"] == "warning"
+    assert device["diagnostics"][0]["value"] == 1200
+
+    from Hardware_Tester_App.workspace_backup import device as import_device
+
+    restored = import_device(device)
+    assert restored["setup"] == "serial"
+    assert not restored["connected"]
+
+
+@pytest.mark.parametrize("setup", ["ble-gateway", "obd-gateway", "http-gateway"])
+def test_gateway_recipe_enforces_read_only_and_uses_mqtt_for_hardware(app, setup):
+    client = app.test_client()
+    lab = app.extensions["lab"]
+    lab.allow_hardware = True
+    payload = {"name": "Read-only relay telemetry", "kind": "relay", "setup": setup}
+    assert (
+        post(
+            client, "/devices", {**payload, "adapter": "serial", "endpoint": "COM3"}
+        ).status_code
+        == 400
+    )
+    device = post(
+        client,
+        "/devices",
+        {**payload, "adapter": "mqtt", "endpoint": "mqtt://localhost/lab/telemetry"},
+    )
+    assert device.status_code == 201
+    d = lab.device(device.json["deviceId"])
+    assert (d["adapter"], d["setup"], d["connected"]) == ("mqtt", setup, False)
+
+    # Exercise the actual write and launch guards without opening a transport.
+    d["connected"] = True
+    assert post(client, f"/devices/{d['id']}/command", {"value": 1}).status_code == 409
+    assert (
+        post(client, "/runs", {"deviceId": d["id"], "plan": "control"}).status_code
+        == 409
+    )
+    plan = post(
+        client,
+        "/test-plans",
+        {
+            "name": "Write relay",
+            "kind": "relay",
+            "steps": [{"action": "set", "value": 1}],
+        },
+    )
+    assert plan.status_code == 200
+    assert (
+        post(
+            client, "/runs", {"deviceId": d["id"], "plan": plan.json["planId"]}
+        ).status_code
+        == 409
+    )
+    assert lab.active is None
+
+
 def test_cancel_restores_output(app):
     lab = app.extensions["lab"]
     d = lab.snapshot()["devices"][1]

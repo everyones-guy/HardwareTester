@@ -993,6 +993,33 @@
 .lab-modal label {
   margin-bottom: 17px;
 }
+.device-setup-dialog {
+  width: min(480px, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.device-setup-dialog::backdrop {
+  background: #142f2480;
+  backdrop-filter: blur(3px);
+}
+.device-setup-summary {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.55rem 1rem;
+}
+.device-setup-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.device-setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
 .profile-preview {
   padding: 15px;
   background: #f3f7f3;

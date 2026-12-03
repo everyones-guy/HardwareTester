@@ -54,6 +54,8 @@ The trend chart shows total elapsed milliseconds or a selected step reading over
 
 [Phase 1 release notes](docs/ai-tooling/PHASE-1.md) · [Phase 2 walkthrough](docs/ai-tooling/PHASE-2.md) · [Phase 3 walkthrough](docs/ai-tooling/PHASE-3.md) · [Phase 4 walkthrough](docs/ai-tooling/PHASE-4.md) · [Phase roadmap](docs/ai-tooling/ROADMAP.md)
 
+For the device wizard, pressure gauge profile, and contextual creation options, see [Phase 5 guided device setup](docs/ai-tooling/PHASE-5.md).
+
 The top tabs open focused views. Choose **Edit tabs** to check the sections you want in the top row. **More** contains unchecked tabs and any tabs that exceed the available width. Each dashboard remembers its tab choices and compact spacing in the current browser. In **Lab settings → Hardware**, the preferred profile and adapter prefill **Hardware setup** and **Add device**. The device form shows Simulation when physical adapters are unavailable.
 
 Hover over **Import inventory**, **Compare captures**, or **Generate provisioning plan** in Raspberry Pi inventories to see the HTTP method and endpoint. Use the nearby information button to open the same help with a keyboard or on a touchscreen.

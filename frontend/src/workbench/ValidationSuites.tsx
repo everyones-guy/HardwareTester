@@ -2,7 +2,16 @@ import SavedSuiteLibrary, { expectedLabel } from './SavedSuiteLibrary';
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { FiCheck, FiChevronDown, FiPlus, FiPlay, FiSquare, FiX } from 'react-icons/fi';
-import { LabState, planNames, profiles, TestRun } from './simulator';
+import {
+  allowsDevicePlan,
+  type DeviceKind,
+  LabState,
+  planNames,
+  planWritesOutput,
+  profiles,
+  TestRun,
+} from './simulator';
+import { addNewOption } from './DeviceSetupWizard';
 import { ServerResponse, ValidationSuite, SuiteCase, SuiteDraftSeed, SuiteRun } from './backend';
 import './validation-suites.css';
 import DashboardTabs, { useDashboardTab } from './DashboardTabs';
@@ -35,6 +44,7 @@ export default function ValidationSuites({
   serverMode,
   action,
   onReport,
+  onAddDevice,
 }: {
   lab: LabState;
   enabled: boolean;
@@ -42,6 +52,7 @@ export default function ValidationSuites({
   serverMode: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
   onReport: (run: TestRun) => void;
+  onAddDevice?: (kind: DeviceKind, needsOutput: boolean, onAdded: (id: string) => void) => void;
 }) {
   const { tab, show } = useDashboardTab(suiteTabs);
   const draft = useLocation().state?.suiteDraft as SuiteDraftSeed | undefined;
@@ -60,6 +71,7 @@ export default function ValidationSuites({
   const [revealId, setRevealId] = useState('');
   const [revealVersion, setRevealVersion] = useState(0);
   const [editorOpen, setEditorOpen] = useState(true);
+  const [returnTab, setReturnTab] = useState<'run' | 'overview'>();
   const [expanded, setExpanded] = useState<Set<number>>(new Set([0]));
   const [editorFocus, setEditorFocus] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -97,10 +109,18 @@ export default function ValidationSuites({
   const active = lab.suiteRuns?.find((r) => r.status === 'running');
   const report = active ?? lab.suiteRuns?.find((r) => r.id === view) ?? lab.suiteRuns?.[0];
   const idle = enabled && !active && !lab.runs.some((r) => r.status === 'running');
-  const devices = lab.devices.filter((d) => d.kind === chosen?.kind && d.adapter === 'simulation');
+  const chosenSteps = lab.testPlans?.find((item) => item.id === chosen?.planId)?.steps;
+  const devices = lab.devices.filter(
+    (d) =>
+      chosen &&
+      d.kind === chosen.kind &&
+      d.adapter === 'simulation' &&
+      allowsDevicePlan(d, chosen.planId, chosenSteps),
+  );
   const total = cases.reduce((n, c) => n + c.expected.length, 0);
   const planAvailable =
-    plan in planNames || lab.testPlans?.some((p) => p.id === plan && p.kind === kind);
+    (plan in planNames && (plan !== 'control' || profiles[kind].control !== null)) ||
+    lab.testPlans?.some((p) => p.id === plan && p.kind === kind);
   const valid =
     !!name.trim() &&
     planAvailable &&
@@ -108,6 +128,7 @@ export default function ValidationSuites({
     total <= 20 &&
     cases.every((c) => c.name.trim() && lab.scenarios?.some((s) => s.id === c.scenarioId));
   function reset() {
+    setReturnTab(undefined);
     setEditing(undefined);
     setName('Connection validation');
     setDescription('');
@@ -118,6 +139,7 @@ export default function ValidationSuites({
     setEditorOpen(true);
   }
   function edit(s: ValidationSuite, duplicate = false) {
+    setReturnTab(undefined);
     setExpanded(new Set());
     setEditorOpen(true);
     setEditorFocus((n) => n + 1);
@@ -174,6 +196,13 @@ export default function ValidationSuites({
               value={selected}
               disabled={!idle}
               onChange={(e) => {
+                if (e.target.value === addNewOption) {
+                  reset();
+                  setReturnTab(tab === 'overview' ? 'overview' : 'run');
+                  show('library');
+                  setEditorFocus((n) => n + 1);
+                  return;
+                }
                 setSelected(e.target.value);
                 setTarget('');
               }}
@@ -184,6 +213,7 @@ export default function ValidationSuites({
                   {s.name} · v{s.version}
                 </option>
               ))}
+              {canAdmin && <option value={addNewOption}>Add new suite…</option>}
             </select>
           </label>
           <label>
@@ -192,7 +222,15 @@ export default function ValidationSuites({
               aria-label="Suite target device"
               value={target}
               disabled={!idle || !chosen}
-              onChange={(e) => setTarget(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value === addNewOption && chosen)
+                  onAddDevice?.(
+                    chosen.kind,
+                    planWritesOutput(chosen.planId, chosenSteps),
+                    setTarget,
+                  );
+                else setTarget(e.target.value);
+              }}
             >
               <option value="">Choose a matching device…</option>
               {devices.map((d) => (
@@ -201,6 +239,7 @@ export default function ValidationSuites({
                   {d.connected ? '' : ' · disconnected'}
                 </option>
               ))}
+              {onAddDevice && <option value={addNewOption}>Add new simulated device…</option>}
             </select>
           </label>
           <button
@@ -397,11 +436,13 @@ export default function ValidationSuites({
                   {!planAvailable && (
                     <option value={plan}>Missing plan — choose a replacement</option>
                   )}
-                  {Object.entries(planNames).map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
+                  {Object.entries(planNames)
+                    .filter(([id]) => id !== 'control' || profiles[kind].control !== null)
+                    .map(([id, label]) => (
+                      <option key={id} value={id}>
+                        {label}
+                      </option>
+                    ))}
                   {lab.testPlans
                     ?.filter((p) => p.kind === kind)
                     .map((p) => (
@@ -618,9 +659,11 @@ export default function ValidationSuites({
                     );
                     if (r) {
                       setSelected(r.suiteId ?? editing?.id ?? '');
+                      setTarget('');
                       setRevealId(r.suiteId ?? editing?.id ?? '');
                       setRevealVersion((n) => n + 1);
                       reset();
+                      if (returnTab) show(returnTab);
                     }
                   }}
                 >

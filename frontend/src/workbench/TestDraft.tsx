@@ -6,7 +6,6 @@ import type { Scenario } from './ScenarioLibrary';
 import { type DeviceKind, profiles } from './simulator';
 
 const planPath = '/test-plans';
-const profileMaximum: Record<DeviceKind, number> = { temperature: 50, valve: 100, relay: 1 };
 type DraftPlan = Omit<SavedPlan, 'id' | 'version'>;
 
 function createTestDraft(
@@ -50,12 +49,14 @@ export default function TestDraft({
   canSave,
   busy,
   action,
+  onUsePlan,
 }: {
   initialKind: DeviceKind;
   scenarios: Scenario[];
   canSave: boolean;
   busy: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
+  onUsePlan?: (planId: string) => void;
 }) {
   const [kind, setKind] = useState(initialKind);
   const [draft, setDraft] = useState<ReturnType<typeof createTestDraft>>();
@@ -111,7 +112,11 @@ export default function TestDraft({
         <div className="ai-tooling-fields">
           <label>
             Device profile
-            <select value={kind} onChange={(event) => setKind(event.target.value as DeviceKind)}>
+            <select
+              value={kind}
+              disabled={!!onUsePlan}
+              onChange={(event) => setKind(event.target.value as DeviceKind)}
+            >
               {Object.entries(profiles).map(([id, profile]) => (
                 <option key={id} value={id}>
                   {profile.name}
@@ -149,7 +154,7 @@ export default function TestDraft({
               type="number"
               min={-1000000000}
               max={1000000000}
-              defaultValue={profileMaximum[kind]}
+              defaultValue={profiles[kind].max}
               required
             />
           </label>
@@ -215,6 +220,11 @@ export default function TestDraft({
               <Link className="button secondary" to="/plans">
                 Open plan library
               </Link>
+            )}
+            {savedId && onUsePlan && (
+              <button className="button primary" onClick={() => onUsePlan(savedId)}>
+                Use plan in Test bench
+              </button>
             )}
           </div>
           {savedId && scenarios.length > 0 && (

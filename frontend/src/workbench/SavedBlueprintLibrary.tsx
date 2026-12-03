@@ -6,7 +6,12 @@ import { Blueprint } from './backend';
 
 import './blueprint-library.css';
 
-const profiles = { temperature: 'Temperature', valve: 'Valve', relay: 'Relay' };
+const profiles = {
+  temperature: 'Temperature',
+  valve: 'Valve',
+  relay: 'Relay',
+  pressure: 'Pressure',
+};
 
 export function BlueprintPreview({
   blueprint,

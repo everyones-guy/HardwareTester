@@ -14,6 +14,7 @@ from .ai_model import (
     output_limit,
 )
 from .ai_simulation import EVALUATION_CASES, simulate_json
+from .device_profiles import PROFILES
 from .lab import LabError, now
 
 LOG_REVIEW = "/api/lab/ai/log-review"
@@ -420,10 +421,15 @@ def register_log_review(app, lab):
             )
         elif task == "setup":
             profile, adapter = data.get("profile"), data.get("adapter")
-            if profile not in ("temperature", "valve", "relay") or adapter not in (
-                "simulation",
-                "serial",
-                "mqtt",
+            if (
+                not isinstance(profile, str)
+                or profile not in PROFILES
+                or adapter
+                not in (
+                    "simulation",
+                    "serial",
+                    "mqtt",
+                )
             ):
                 raise LabError("Choose a device profile and a supported adapter.")
             context = {"task": task, "profile": profile, "adapter": adapter}

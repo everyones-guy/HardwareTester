@@ -4,6 +4,7 @@ import copy
 import math
 import uuid
 from flask import jsonify, request
+from .device_profiles import PROFILES
 from .lab import LabError
 
 
@@ -201,9 +202,9 @@ def register_scenarios(app, lab):
                     find(data["scenarioId"]) if data["scenarioId"] is not None else None
                 )
             output = device.get("scenarioOutput", device["value"])
-            maximum = {"temperature": 50, "valve": 100, "relay": 1}[device["kind"]]
-            if not 0 <= output <= maximum:
-                output = 24 if device["kind"] == "temperature" else 0
+            profile = PROFILES[device["kind"]]
+            if not 0 <= output <= profile.maximum:
+                output = profile.initial
             device.update(
                 scenario=copy.deepcopy(source),
                 scenarioCursor=0,

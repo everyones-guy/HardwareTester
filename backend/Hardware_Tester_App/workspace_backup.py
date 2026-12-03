@@ -120,6 +120,7 @@ def device(item, snapshot=False):
         item.get("adapter", "simulation"),
         item.get("endpoint"),
         item.get("baudrate", 115200),
+        item.get("setup"),
     )
     result["id"] = text(item.get("id"), "Device ID", 150)
     result["value"] = finite(item.get("value"))

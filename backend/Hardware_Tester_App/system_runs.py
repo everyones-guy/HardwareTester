@@ -5,6 +5,7 @@ import uuid
 
 from flask import g, jsonify, request
 
+from .device_profiles import read_only
 from .lab import LabError, now
 from .run_audit import append_request, audit_record, json_digest, release_reference
 from .system_plan import (
@@ -67,7 +68,11 @@ def prepare_bench(lab, roles, binding):
                 f"Connect the registered MQTT or serial device for {role} before running.",
                 409,
             )
-        if approval and (device["kind"] != "relay" or device.get("safetyWarning")):
+        if approval and (
+            device["kind"] != "relay"
+            or read_only(device)
+            or device.get("safetyWarning")
+        ):
             raise LabError(
                 f"{role} requires a relay with no pending safety warning.", 409
             )

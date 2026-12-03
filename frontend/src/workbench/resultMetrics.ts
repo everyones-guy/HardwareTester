@@ -54,6 +54,7 @@ export function configurationChanges(a: TestRun, b: TestRun): string[] {
   for (const [key, label] of [
     ['kind', 'Device profile'],
     ['adapter', 'Transport adapter'],
+    ['setup', 'Connection setup'],
     ['protocol', 'Protocol'],
     ['endpoint', 'Endpoint'],
     ['baudrate', 'Baud rate'],
