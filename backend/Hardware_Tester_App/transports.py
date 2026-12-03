@@ -7,6 +7,7 @@ import time
 import uuid
 from urllib.parse import urlparse
 
+from .device_profiles import device_profile
 from .run_audit import exchange
 
 
@@ -74,13 +75,15 @@ class SimulationTransport:
             if behavior == "timeout":
                 raise TransportError("Scenario timeout: no acknowledgement received.")
             if behavior == "out-of-range":
-                return 95 if d["kind"] == "temperature" else 150
-            if behavior == "delay":
-                delay = frame["delayMs"] / 1000
+                return device_profile(d).invalid
+            delay = frame.get("delayMs", 0) / 1000
+            if delay:
                 timeout = getattr(self, "timeout", 2)
                 time.sleep(min(delay, timeout))
                 if delay > timeout:
                     raise TransportError("Scenario response exceeded its timeout.")
+            if behavior == "reading":
+                return frame["value"]
             return d.get("scenarioOutput", d["value"])
 
         if d["fault"] == "timeout":
@@ -88,7 +91,7 @@ class SimulationTransport:
                 "Simulated transport timeout: no acknowledgement received."
             )
         if d["fault"] == "out-of-range":
-            return 95 if d["kind"] == "temperature" else 150
+            return device_profile(d).invalid
         return d["value"]
 
     def write(self, value):

@@ -89,6 +89,7 @@ def simulate_json(instructions, context, limit):
 
 EVALUATION_CASES = (
     (
+        "timeout-recovery",
         "Timeout and recovery",
         [("success", "Ambient sensor recovered after retry.")]
         + [("error", "Ambient sensor timeout: no acknowledgement received.")] * 9
@@ -96,6 +97,7 @@ EVALUATION_CASES = (
         (1, 2),
     ),
     (
+        "telemetry-restore",
         "Invalid telemetry and restore failure",
         [("error", "Valve reading 150 is outside expected operating range.")] * 4
         + [("error", "Valve output restoration failed.")]
@@ -103,6 +105,7 @@ EVALUATION_CASES = (
         (1, 5),
     ),
     (
+        "healthy-baseline",
         "Healthy baseline",
         [("success", "Relay check passed."), ("info", "Relay test started.")],
         (),

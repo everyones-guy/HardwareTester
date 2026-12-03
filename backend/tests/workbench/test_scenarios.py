@@ -99,6 +99,43 @@ def test_delay_obeys_adapter_timeout(monkeypatch, app):
     assert sleeps[-1] == 0.2
 
 
+def test_recorded_scenario_reads_in_order_and_repeats_last(monkeypatch, app):
+    lab = app.extensions["lab"]
+    device = lab.state["devices"][0]
+    frames = [
+        {"behavior": "reading", "count": 1, "value": 18.25},
+        {"behavior": "reading", "count": 1, "value": 25.5, "delayMs": 250},
+        {"behavior": "reading", "count": 1, "value": -1.125},
+    ]
+    result = app.test_client().post(
+        "/api/lab/scenarios", json={"name": "Fixture recording", "frames": frames}
+    )
+    assert result.status_code == 200
+    apply(app, device, result.json["scenarioId"])
+    assert device["scenario"]["frames"] == frames
+    adapter = SimulationTransport(device)
+    adapter.timeout = 0.2
+    sleeps = []
+    monkeypatch.setattr("Hardware_Tester_App.transports.time.sleep", sleeps.append)
+    assert adapter.read() == 18.25
+    with pytest.raises(TransportError, match="exceeded its timeout"):
+        adapter.read()
+    assert sleeps == [0.2]
+    assert [adapter.read(), adapter.read()] == [-1.125, -1.125]
+    assert device["scenarioCursor"] == 3
+
+
+@pytest.mark.parametrize("value", [True, "12", float("nan"), float("inf"), 10**400])
+def test_recorded_scenario_rejects_nonfinite_or_incompatible_values(value):
+    with pytest.raises(LabError, match="finite numeric value"):
+        normalize(
+            {
+                "name": "Invalid capture",
+                "frames": [{"behavior": "reading", "count": 1, "value": value}],
+            }
+        )
+
+
 def test_snapshots_survive_library_edits_delete_and_restart(app):
     client = app.test_client()
     lab = app.extensions["lab"]

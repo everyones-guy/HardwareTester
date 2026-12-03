@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom';
 import AiModelLab from './AiModelLab';
 import AiTokenUsage from './AiTokenUsage';
 import ApiAction from './ApiAction';
@@ -68,6 +68,7 @@ export default function AiTooling({
   busy,
   action,
   canPrepareBaseline,
+  onUseDraft,
   onBaseline,
   onCompare,
 }: {
@@ -78,10 +79,13 @@ export default function AiTooling({
   busy: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
   canPrepareBaseline: boolean;
+  onUseDraft: (deviceId: string, planId: string) => void;
   onBaseline: (device: Device) => void;
   onCompare: (run: TestRun) => void;
 }) {
   const [params] = useSearchParams();
+  const origin = useLocation().state?.planForDevice;
+  const draftTarget = lab.devices.find((entry) => entry.id === origin);
   const { tab: tool } = useDashboardTab(tools, 'tool');
   const draftProfile = (Object.keys(profiles).find((id) => id === params.get('profile')) ??
     'temperature') as DeviceKind;
@@ -179,8 +183,10 @@ export default function AiTooling({
       )}
       {tool === 'tests' && (
         <TestDraft
-          key={draftProfile}
-          initialKind={draftProfile}
+          key={draftTarget?.id ?? draftProfile}
+          initialKind={draftTarget?.kind ?? draftProfile}
+          measurement={draftTarget?.measurement}
+          onUsePlan={draftTarget ? (planId) => onUseDraft(draftTarget.id, planId) : undefined}
           scenarios={lab.scenarios ?? []}
           canSave={canAdmin && connected}
           busy={busy || Boolean(benchBusy)}
@@ -200,7 +206,9 @@ export default function AiTooling({
           onCompare={onCompare}
         />
       )}
-      {tool === 'model' && <AiModelLab connected={connected} config={model} />}
+      {tool === 'model' && (
+        <AiModelLab connected={connected} config={model} canOperate={canOperate} />
+      )}
 
       {(tool === 'logs' || tool === 'stress') && (
         <div className={tool === 'logs' ? 'ai-tooling-grid' : undefined}>

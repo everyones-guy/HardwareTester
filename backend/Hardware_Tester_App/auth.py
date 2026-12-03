@@ -244,6 +244,8 @@ class Accounts:
 def required_role(path, method):
     if path.startswith("/api/lab/workspace/"):
         return "admin"
+    if path == "/api/lab/discovery/serial":
+        return "operator"
     if method == "GET" and re.fullmatch(
         r"/api/lab/firmware/[a-f0-9]{64}/(binary|archive)", path
     ):
@@ -261,6 +263,7 @@ def required_role(path, method):
             "/api/lab/ai/log-review",
             "/api/lab/ai/suggestions",
             "/api/lab/ai/connection-test",
+            "/api/lab/ai/evaluation/cases",
             "/api/lab/suite-runs/stress",
         )
         or path.endswith("/run")

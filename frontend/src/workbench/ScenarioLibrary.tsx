@@ -1,7 +1,8 @@
 import SavedScenarioLibrary, { scenarioBehaviors } from './SavedScenarioLibrary';
 import { FiChevronDown } from 'react-icons/fi';
 import { useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { addNewOption } from './DeviceSetupWizard';
 import { Device, LabState } from './simulator';
 import { ServerResponse } from './backend';
 import './scenarios.css';
@@ -13,9 +14,10 @@ const scenarioTabs = [
   ['saved', 'Saved scenarios'],
 ] as const;
 export interface ScenarioFrame {
-  behavior: 'healthy' | 'timeout' | 'out-of-range' | 'delay';
+  behavior: 'healthy' | 'timeout' | 'out-of-range' | 'delay' | 'reading';
   count: number;
   delayMs?: number;
+  value?: number;
 }
 export interface Scenario {
   id: string;
@@ -30,16 +32,29 @@ export function ScenarioControls({
   device,
   lab,
   enabled,
+  canCreate = false,
   serverMode,
   action,
 }: {
   device: Device;
   lab: LabState;
   enabled: boolean;
+  canCreate?: boolean;
   serverMode: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
 }) {
-  const [chosen, setChosen] = useState('');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const selection = location.state?.scenarioSelection;
+  const [chosen, setChosen] = useState(() =>
+    selection?.deviceId === device.id && typeof selection?.scenarioId === 'string'
+      ? selection.scenarioId
+      : '',
+  );
+  const returnTo =
+    canCreate && (location.pathname === '/devices' || location.pathname === '/tests')
+      ? { path: location.pathname, search: location.search, deviceId: device.id }
+      : undefined;
   const scenario = device.scenario;
   const total = scenario?.frames.reduce((n, f) => n + f.count, 0) ?? 0;
   return (
@@ -59,7 +74,11 @@ export function ScenarioControls({
             <select
               aria-label="Choose emulator scenario"
               value={chosen}
-              onChange={(e) => setChosen(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value === addNewOption && returnTo)
+                  navigate('/scenarios?tab=editor', { state: { scenarioReturn: returnTo } });
+                else setChosen(e.target.value);
+              }}
               disabled={!enabled}
             >
               <option value="">Choose a scenario…</option>
@@ -68,6 +87,7 @@ export function ScenarioControls({
                   {s.name} · v{s.version}
                 </option>
               ))}
+              {returnTo && <option value={addNewOption}>Add new scenario…</option>}
             </select>
           </label>
           <button
@@ -148,6 +168,9 @@ export default function ScenarioLibrary({
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
 }) {
   const { tab, show } = useDashboardTab(scenarioTabs);
+  const navigate = useNavigate();
+  const routeState = useLocation().state;
+  const returnTo = routeState?.scenarioReturn;
   const [name, setName] = useState('My recovery scenario');
   const [description, setDescription] = useState('');
   const [frames, setFrames] = useState<ScenarioFrame[]>([
@@ -157,21 +180,26 @@ export default function ScenarioLibrary({
   const [editing, setEditing] = useState<Scenario>();
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState<Set<number>>(new Set([0]));
-  const [revealId, setRevealId] = useState('');
+  const [revealId, setRevealId] = useState(routeState?.scenarioReveal ?? '');
   const [revealVersion, setRevealVersion] = useState(0);
   const [editorFocus, setEditorFocus] = useState(0);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (editorFocus) editorHeading.current?.focus();
   }, [editorFocus]);
-  const stageErrors = frames.map((f) =>
-    !Number.isInteger(f.count) || f.count < 1 || f.count > 100
-      ? 'Use 1–100 whole read attempts.'
-      : f.behavior === 'delay' &&
-          (!Number.isFinite(f.delayMs) || f.delayMs! < 0 || f.delayMs! > 2000)
-        ? 'Delay must be 0–2000 milliseconds.'
-        : '',
-  );
+  const stageErrors = frames.map((f) => {
+    if (!Number.isInteger(f.count) || f.count < 1 || f.count > 100) {
+      return 'Use 1–100 whole read attempts.';
+    }
+    if (f.behavior === 'reading' && !Number.isFinite(f.value)) {
+      return 'Enter a finite reading.';
+    }
+    const delay = f.behavior === 'reading' ? (f.delayMs ?? 0) : f.delayMs;
+    return (f.behavior === 'delay' || f.behavior === 'reading') &&
+      (delay === undefined || !Number.isFinite(delay) || delay < 0 || delay > 2000)
+      ? 'Delay must be 0–2000 milliseconds.'
+      : '';
+  });
   function toggleStage(i: number) {
     setExpanded((previous) => {
       const next = new Set(previous);
@@ -180,17 +208,7 @@ export default function ScenarioLibrary({
     });
   }
   const total = frames.reduce((n, f) => n + f.count, 0);
-  const valid =
-    !!name.trim() &&
-    frames.every(
-      (f) =>
-        Number.isInteger(f.count) &&
-        f.count >= 1 &&
-        f.count <= 100 &&
-        (f.behavior !== 'delay' ||
-          (Number.isFinite(f.delayMs) && f.delayMs! >= 0 && f.delayMs! <= 2000)),
-    ) &&
-    total <= 200;
+  const valid = !!name.trim() && stageErrors.every((error) => !error) && total <= 200;
   function load(s: Scenario, copy = false) {
     if (tab === 'saved') show('editor');
     setEditorFocus((previous) => previous + 1);
@@ -305,7 +323,8 @@ export default function ScenarioLibrary({
                   <strong>{behaviors[f.behavior]}</strong>
                   <small>
                     {f.count} read{f.count === 1 ? '' : 's'}
-                    {f.behavior === 'delay' ? ` · ${f.delayMs} ms delay` : ''}
+                    {f.behavior === 'reading' && ` · ${f.value ?? '—'}`}
+                    {!!f.delayMs && ` · ${f.delayMs} ms delay`}
                   </small>
                 </span>
                 <FiChevronDown />
@@ -326,7 +345,8 @@ export default function ScenarioLibrary({
                       onChange={(e) =>
                         update(i, {
                           behavior: e.target.value as ScenarioFrame['behavior'],
-                          delayMs: 200,
+                          delayMs: e.target.value === 'delay' ? 200 : undefined,
+                          value: e.target.value === 'reading' ? (f.value ?? 0) : undefined,
                         })
                       }
                     >
@@ -349,20 +369,34 @@ export default function ScenarioLibrary({
                         onChange={(e) => update(i, { count: Number(e.target.value) })}
                       />
                     </label>
-                    {f.behavior === 'delay' && (
+                    {(f.behavior === 'delay' || f.behavior === 'reading') && (
                       <label>
                         Delay (ms)
                         <input
                           aria-label={`Stage ${i + 1} delay`}
                           type="number"
+                          step="any"
                           min={0}
                           max={2000}
-                          value={f.delayMs ?? 200}
+                          value={f.delayMs ?? 0}
                           onChange={(e) => update(i, { delayMs: Number(e.target.value) })}
                         />
                       </label>
                     )}
                   </div>
+                  {f.behavior === 'reading' && (
+                    <label>
+                      Recorded value
+                      <input
+                        type="number"
+                        step="any"
+                        value={f.value ?? ''}
+                        onChange={(e) =>
+                          update(i, { value: e.target.value ? e.target.valueAsNumber : undefined })
+                        }
+                      />
+                    </label>
+                  )}
                   <div className="scenario-buttons">
                     <button
                       className="text-button"
@@ -430,6 +464,27 @@ export default function ScenarioLibrary({
                   { name, description, frames, version: editing?.version },
                 );
                 if (result) {
+                  if (
+                    !editing &&
+                    result.scenarioId &&
+                    (returnTo?.path === '/devices' || returnTo?.path === '/tests')
+                  ) {
+                    navigate(
+                      {
+                        pathname: returnTo.path,
+                        search: typeof returnTo.search === 'string' ? returnTo.search : '',
+                      },
+                      {
+                        state: {
+                          scenarioSelection: {
+                            deviceId: returnTo.deviceId,
+                            scenarioId: result.scenarioId,
+                          },
+                        },
+                      },
+                    );
+                    return;
+                  }
                   setRevealId(result.scenarioId ?? editing?.id ?? '');
                   setRevealVersion((previous) => previous + 1);
                   reset();

@@ -8,6 +8,7 @@ import re
 import uuid
 from pathlib import PurePosixPath
 from flask import jsonify, request, g, has_request_context
+from .device_profiles import OUTPUT_ACTIONS, PROFILES
 from .lab import LabError, now
 from .utils.validators import validate_json
 
@@ -157,8 +158,10 @@ def normalize_plan(data):
         raise LabError(message)
     if not isinstance(data["name"], str) or not 1 <= len(data["name"].strip()) <= 100:
         raise LabError("Plan name must contain 1–100 characters.")
-    if data["kind"] not in ("temperature", "valve", "relay"):
-        raise LabError("Choose a temperature, valve, or relay plan profile.")
+    kind = data["kind"]
+    if not isinstance(kind, str) or kind not in PROFILES:
+        raise LabError("Choose a supported plan profile.")
+    profile = PROFILES[kind]
     description = data.get("description", "")
     if not isinstance(description, str) or len(description) > 2000:
         raise LabError("Description must be text up to 2000 characters.")
@@ -180,6 +183,8 @@ def normalize_plan(data):
             raise LabError(
                 "Supported actions: read, set, assert_range, assert_equal, wait."
             )
+        if profile.control is None and action in OUTPUT_ACTIONS:
+            raise LabError("This profile supports read-only plans.")
         label = item.get("name", action.replace("_", " ").title())
         if not isinstance(label, str) or not 1 <= len(label.strip()) <= 100:
             raise LabError("Step name must contain 1–100 characters.")
@@ -196,9 +201,7 @@ def normalize_plan(data):
             step["value"] = number(item.get("value"), "Value")
             if (
                 action in ("set", "ui_input")
-                and not 0
-                <= step["value"]
-                <= {"temperature": 50, "valve": 100, "relay": 1}[data["kind"]]
+                and not 0 <= step["value"] <= profile.maximum
             ):
                 raise LabError(
                     "Set value is outside the device profile command limits."

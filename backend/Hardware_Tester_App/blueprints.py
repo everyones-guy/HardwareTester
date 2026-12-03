@@ -40,7 +40,7 @@ def kind_for(item):
     if not isinstance(value, str):
         return None
     value = value.lower().replace(' ', '_')
-    names = {'temperature': 'temperature', 'temperature_sensor': 'temperature', 'valve': 'valve', 'proportional_valve': 'valve', 'relay': 'relay', 'relay_controller': 'relay'}
+    names = {'temperature': 'temperature', 'temperature_sensor': 'temperature', 'valve': 'valve', 'proportional_valve': 'valve', 'relay': 'relay', 'relay_controller': 'relay', 'pressure': 'pressure', 'pressure_gauge': 'pressure', 'pressure_sensor': 'pressure'}
     if value == 'sensor' and 'temperature' in str(item.get('name', '')).lower():
         return 'temperature'
     return names.get(value)
@@ -102,7 +102,7 @@ def normalize_configuration(configuration):
         if str(item.get('type', '')).lower() == 'sensor':
             warnings.append(f"{item['name']}: mapped the Sensor type to temperature using its name.")
     if not devices:
-        raise LabError('No supported temperature, valve, or relay profiles were found. Source settings are not executable hardware adapters.')
+        raise LabError('No supported temperature, pressure, valve, or relay profiles were found. Source settings are not executable hardware adapters.')
     warnings.append('Devices will be created as disconnected simulations. Original connection/command settings are metadata; no hardware is opened.')
     if json.dumps(source, sort_keys=True) != json.dumps(configuration, sort_keys=True):
         warnings.append('Credential fields were excluded from the saved configuration.')

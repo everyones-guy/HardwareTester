@@ -11,15 +11,36 @@ const compiled = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
 const loaded = new Module(filename, module);
 loaded._compile(compiled.outputText, filename);
 const sim = loaded.exports;
+const testMeasurement = { name: 'Axis position', unit: 'mm', min: -1.5, max: 2.5 };
+const createProfileDevice = (kind) =>
+  sim.createDevice(
+    kind,
+    undefined,
+    undefined,
+    kind === 'custom-sensor' ? testMeasurement : undefined,
+  );
 const store = new Map();
 global.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
 test('all profiles pass health checks when connected', () => {
   for (const kind of Object.keys(sim.profiles)) {
-    const device = { ...sim.createDevice(kind), connected: true };
+    const device = { ...createProfileDevice(kind), connected: true };
     const run = sim.createRun(device, 'smoke');
     run.steps = run.steps.map((step) => sim.evaluateStep(device, step.name));
     assert.equal(sim.finishRun(run).status, 'passed');
   }
+});
+test('pressure and gateway recipes allow telemetry while rejecting control plans', () => {
+  const pressure = sim.createDevice('pressure', 'Gauge', 'serial');
+  const gateway = sim.createDevice('relay', 'Telemetry relay', 'ble-gateway');
+  assert.equal(pressure.value, 350);
+  assert.equal(sim.telemetry({ ...pressure, fault: 'out-of-range' }, 0), 1200);
+  assert.equal(sim.createRun(pressure, 'smoke').configuration.device.setup, 'serial');
+  for (const device of [pressure, gateway]) {
+    assert.throws(() => sim.createRun(device, 'control'), /read-only/);
+    assert.equal(sim.allowsDevicePlan(device, 'custom', [{ action: 'set' }]), false);
+    assert.equal(sim.allowsDevicePlan(device, 'custom', [{ action: 'read' }]), true);
+  }
+  assert.ok(sim.isLabState({ ...sim.initialState(), devices: [pressure, gateway] }));
 });
 test('transport timeout fails a check rather than producing a success', () => {
   const device = { ...sim.createDevice('temperature'), connected: true, fault: 'timeout' };
@@ -27,7 +48,7 @@ test('transport timeout fails a check rather than producing a success', () => {
 });
 test('out-of-range telemetry fails validation for every profile', () => {
   for (const kind of Object.keys(sim.profiles)) {
-    const device = { ...sim.createDevice(kind), connected: true, fault: 'out-of-range' };
+    const device = { ...createProfileDevice(kind), connected: true, fault: 'out-of-range' };
     device.value = sim.telemetry(device, 1);
     assert.equal(sim.evaluateStep(device, 'Validate operating range').status, 'failed');
   }
@@ -172,6 +193,23 @@ test('step matching distinguishes different actions even when labels are reused'
   assert.equal(metrics.matchingStep(a, b, 1), false);
 });
 
+test('custom measurement profiles preserve units and signed decimal ranges', () => {
+  const device = { ...createProfileDevice('custom-sensor'), connected: true, value: -0.4 };
+  assert.equal(sim.deviceProfile(device).unit, ' mm');
+  assert.equal(sim.evaluateStep(device, 'Validate operating range').status, 'passed');
+  assert.equal(
+    sim.evaluateStep({ ...device, value: -1.6 }, 'Validate operating range').status,
+    'failed',
+  );
+  assert.equal(sim.allowsDevicePlan(device, 'control'), false);
+  const run = complete(device);
+  const otherUnits = structuredClone(run);
+  otherUnits.configuration.device.measurement.unit = 'cm';
+  assert.deepEqual(metrics.configurationChanges(run, otherUnits), ['Measurement profile']);
+  assert.equal(metrics.matchingStep(run, otherUnits, 0), false);
+  assert.ok(sim.isLabState({ ...sim.initialState(), devices: [device] }));
+});
+
 const evidenceFilename = path.resolve(__dirname, '../src/workbench/reportEvidence.ts');
 const evidenceCompiled = ts.transpileModule(fs.readFileSync(evidenceFilename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -204,6 +242,11 @@ test('shareable reports retain expectations and evidence without raw connection 
   assert.deepEqual(report.configurationChanges, ['Attached peripherals']);
   assert.doesNotMatch(JSON.stringify(report), /internal-bench|private-topic|private-secret/);
 
+  run.configuration.device.scenario = {
+    name: 'Captured signal',
+    version: 1,
+    frames: [{ behavior: 'reading', count: 1, value: 0, delayMs: 250, endpoint: 'private-topic' }],
+  };
   const suite = suiteEvidenceReport({
     suite: { name: 'Demo validation', version: 2, kind: 'relay' },
     plan: { name: 'Connection & health', version: 1 },
@@ -220,6 +263,9 @@ test('shareable reports retain expectations and evidence without raw connection 
   });
   assert.equal(suite.cases[0].attempts[0].expected, 'failed');
   assert.equal(suite.cases[0].attempts[0].run.outcome, 'passed');
+  assert.deepEqual(suite.cases[0].attempts[0].run.configuration.scenario.frames, [
+    { behavior: 'reading', count: 1, value: 0, delayMs: 250 },
+  ]);
   assert.deepEqual(suite.cases[0].attempts[1], { expected: 'passed', matched: null, run: null });
   assert.doesNotMatch(JSON.stringify(suite), /internal-bench|private-topic|private-secret/);
 });

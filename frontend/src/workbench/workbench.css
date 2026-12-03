@@ -681,6 +681,24 @@
 .workbench select {
   padding-right: 20px;
 }
+.workbench input[type='file']::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 10px;
+  border: 1px solid #c5d6ce;
+  border-radius: 5px;
+  background: var(--soft);
+  color: #204940;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.workbench input[type='file']:enabled::file-selector-button:hover {
+  background: #dfede6;
+}
+.workbench input[type='file']:disabled::file-selector-button {
+  opacity: 0.6;
+  cursor: default;
+}
 .helper {
   font-size: 10px !important;
   color: #8a9994;
@@ -992,6 +1010,38 @@
 }
 .lab-modal label {
   margin-bottom: 17px;
+}
+.device-setup-dialog {
+  width: min(480px, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.device-setup-dialog::backdrop {
+  background: #142f2480;
+  backdrop-filter: blur(3px);
+}
+.device-setup-summary {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.55rem 1rem;
+}
+.device-setup-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.device-setup-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0 0.75rem;
+}
+.device-setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
 }
 .profile-preview {
   padding: 15px;

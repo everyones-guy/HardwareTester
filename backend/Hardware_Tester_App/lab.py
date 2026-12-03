@@ -11,14 +11,17 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
+from .device_profiles import (
+    CONNECTION_SETUPS,
+    PROFILES,
+    device_profile,
+    normalize_measurement,
+    read_only,
+    writes_output,
+)
 from .transports import TransportError, create_transport, numeric, verify_restoration
 from .run_audit import append_request, audit_record, release_reference, request_scope
 
-PROFILES = {
-    "temperature": ("MQTT", "sim://mqtt/lab/temperature"),
-    "valve": ("Serial", "sim://serial/COM-DEMO"),
-    "relay": ("USB", "sim://usb/relay-01"),
-}
 PLANS = {
     "smoke": (
         "Connection & health",
@@ -46,7 +49,15 @@ class LabError(Exception):
         super().__init__(message)
 
 
-def new_device(kind, name, adapter="simulation", endpoint=None, baudrate=115200):
+def new_device(
+    kind,
+    name,
+    adapter="simulation",
+    endpoint=None,
+    baudrate=115200,
+    setup=None,
+    measurement=None,
+):
     if (
         not isinstance(kind, str)
         or not isinstance(adapter, str)
@@ -54,8 +65,21 @@ def new_device(kind, name, adapter="simulation", endpoint=None, baudrate=115200)
         or adapter not in ("simulation", "serial", "mqtt")
     ):
         raise LabError("Unknown device profile or adapter.")
+    if setup is not None and (
+        not isinstance(setup, str)
+        or setup not in CONNECTION_SETUPS
+        or adapter not in ("simulation", CONNECTION_SETUPS[setup])
+    ):
+        raise LabError("The connection setup does not match the selected adapter.")
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
         raise LabError("Device name must contain 1–100 characters.")
+    if kind == "custom-sensor":
+        try:
+            measurement = normalize_measurement(measurement)
+        except ValueError as exc:
+            raise LabError(str(exc)) from exc
+    elif measurement is not None:
+        raise LabError("Choose the Custom sensor profile to define a measurement.")
     if adapter != "simulation":
         if not isinstance(endpoint, str) or not endpoint.strip() or len(endpoint) > 250:
             raise LabError("A real transport endpoint is required.")
@@ -89,21 +113,24 @@ def new_device(kind, name, adapter="simulation", endpoint=None, baudrate=115200)
                 raise LabError(
                     "Use mqtt://broker:1883/device/topic without credentials or wildcards."
                 )
+    profile = device_profile({"kind": kind, "measurement": measurement})
     return {
         "id": str(uuid.uuid4()),
         "name": name.strip(),
         "kind": kind,
         "adapter": adapter,
         "protocol": (
-            PROFILES[kind][0]
+            profile.protocol
             if adapter == "simulation"
             else "Serial" if adapter == "serial" else "MQTT"
         ),
-        "endpoint": PROFILES[kind][1] if adapter == "simulation" else endpoint.strip(),
+        "endpoint": profile.endpoint if adapter == "simulation" else endpoint.strip(),
+        **({"setup": setup} if setup is not None else {}),
+        **({"measurement": measurement} if measurement is not None else {}),
         "baudrate": baudrate,
         "connected": False,
         "fault": "none",
-        "value": 24 if kind == "temperature" else 0,
+        "value": profile.initial,
         "enabled": False,
         "lastError": None,
     }
@@ -247,11 +274,8 @@ class Lab:
                 t = p["properties"]["threshold"]
                 limits.append(t if isinstance(t, dict) else {"max": t})
         if not limits:
-            return (
-                0
-                <= value
-                <= {"temperature": 50, "valve": 100, "relay": 1}[device["kind"]]
-            )
+            profile = device_profile(device)
+            return profile.minimum <= value <= profile.maximum
         return all(
             t.get("min", -math.inf) <= value <= t.get("max", math.inf) for t in limits
         )
@@ -272,6 +296,8 @@ class Lab:
                 payload.get("adapter", "simulation"),
                 payload.get("endpoint"),
                 payload.get("baudrate", 115200),
+                payload.get("setup"),
+                payload.get("measurement"),
             )
             if d["adapter"] != "simulation" and not self.allow_hardware:
                 raise LabError(
@@ -362,15 +388,11 @@ class Lab:
                     "Fault injection is only available for simulated devices."
                 )
             d["fault"] = fault
-            d["value"] = (
-                (95 if d["kind"] == "temperature" else 150)
-                if fault == "out-of-range"
-                else (
-                    (24 if d["kind"] == "temperature" else 0)
-                    if fault == "none"
-                    else d["value"]
-                )
-            )
+            profile = device_profile(d)
+            if fault == "out-of-range":
+                d["value"] = profile.invalid
+            elif fault == "none":
+                d["value"] = profile.initial
             self.log(
                 f"{d['name']}: {fault} fault profile.",
                 "error" if fault != "none" else "info",
@@ -415,13 +437,14 @@ class Lab:
             value = None
             try:
                 value = self.read(d)
-                maximum = {"temperature": 50, "valve": 100, "relay": 1}[d["kind"]]
-                healthy = 0 <= value <= maximum
+                profile = device_profile(d)
+                limits = f"{profile.minimum}–{profile.maximum}"
+                healthy = profile.minimum <= value <= profile.maximum
                 status = "passed" if healthy else "warning"
                 detail = (
-                    f"Received {value}; within expected range 0–{maximum}."
+                    f"Received {value}; within expected range {limits}."
                     if healthy
-                    else f"Transport responded, but reading {value} is outside expected range 0–{maximum}."
+                    else f"Transport responded, but reading {value} is outside expected range {limits}."
                 )
             except Exception as error:
                 status = "failed"
@@ -443,6 +466,8 @@ class Lab:
             self.save()
 
     def write(self, d, value):
+        if read_only(d):
+            raise TransportError("This device setup supports read-only telemetry.")
         if not d["connected"] or d["id"] not in self.adapters:
             raise TransportError("Device disconnected. Connect the device and retry.")
         with self.request_trace(d):
@@ -454,7 +479,9 @@ class Lab:
             if self.active:
                 raise LabError("Manual commands are disabled during a test.", 409)
             d = self.device(device_id)
-            maximum = {"temperature": 50, "valve": 100, "relay": 1}[d["kind"]]
+            if read_only(d):
+                raise LabError("This device setup supports read-only telemetry.", 409)
+            maximum = PROFILES[d["kind"]].maximum
             try:
                 numeric(value)
             except TransportError as error:
@@ -505,6 +532,10 @@ class Lab:
                     raise LabError(
                         "The test plan profile does not match this device.", 409
                     )
+            if read_only(d) and writes_output(
+                plan, definition["steps"] if definition else ()
+            ):
+                raise LabError("Choose a read-only plan for this device setup.", 409)
             title = definition["name"] if definition else PLANS[plan][0]
             names = (
                 ["Connection handshake"]
@@ -559,14 +590,11 @@ class Lab:
                 "workspaceRevision": self.state.get("revision", 0),
             }
             if not definition:
+                profile = device_profile(d)
                 run["configuration"]["plan"]["parameters"] = {
-                    "defaultMin": 0,
-                    "defaultMax": {"temperature": 50, "valve": 100, "relay": 1}[
-                        d["kind"]
-                    ],
-                    "controlValue": {"temperature": 30, "valve": 75, "relay": 1}[
-                        d["kind"]
-                    ],
+                    "defaultMin": profile.minimum,
+                    "defaultMax": profile.maximum,
+                    "controlValue": profile.control,
                 }
             self.state["runs"].insert(0, run)
             del self.state["runs"][100:]
@@ -657,12 +685,13 @@ class Lab:
             last_step = active["index"] == len(run["steps"]) - 1
             started = time.monotonic()
             step["startedAt"] = now()
-            maximum = {"temperature": 50, "valve": 100, "relay": 1}[d["kind"]]
+            profile = device_profile(d)
+            maximum = profile.maximum
             if name == "Validate operating range":
-                step["expected"] = {"min": 0, "max": maximum}
+                step["expected"] = {"min": profile.minimum, "max": maximum}
             if name == "Verify response":
                 step["expected"] = {
-                    "value": {"temperature": 30, "valve": 75, "relay": 1}[d["kind"]],
+                    "value": profile.control,
                     "tolerance": 0,
                 }
             if name == "Restore initial state":
@@ -679,9 +708,7 @@ class Lab:
                     active["changed"] = (
                         True  # A missing ACK does not prove an output stayed unchanged.
                     )
-                    self.write(
-                        d, {"temperature": 30, "valve": 75, "relay": 1}[d["kind"]]
-                    )
+                    self.write(d, profile.control)
                 elif name == "Restore initial state" and active["changed"]:
                     if d["adapter"] == "simulation":
                         self.write(d, run["originalValue"])
@@ -696,10 +723,7 @@ class Lab:
                     raise TransportError(
                         f"Reading {value} is outside expected operating range."
                     )
-                if (
-                    name == "Verify response"
-                    and value != {"temperature": 30, "valve": 75, "relay": 1}[d["kind"]]
-                ):
+                if name == "Verify response" and value != profile.control:
                     raise TransportError(
                         f"Command response mismatch: received {value}."
                     )

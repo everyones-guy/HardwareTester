@@ -3,6 +3,7 @@
 import copy
 import uuid
 from flask import g, jsonify, request
+from .device_profiles import PROFILES, device_profile, read_only, writes_output
 from .lab import LabError, PLANS, now
 
 RESTORED = (
@@ -32,11 +33,14 @@ def normalize(data):
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
         raise LabError("Suite name must contain 1–100 characters.")
     if (
-        kind not in ("temperature", "valve", "relay")
+        not isinstance(kind, str)
+        or kind not in PROFILES
         or not isinstance(plan, str)
         or not plan
     ):
         raise LabError("Choose a device profile and test plan.")
+    if PROFILES[kind].control is None and plan == "control":
+        raise LabError("Choose a read-only plan for this device profile.")
     description = data.get("description", "")
     if not isinstance(description, str) or len(description) > 2000:
         raise LabError("Description must be text up to 2000 characters.")
@@ -135,6 +139,8 @@ class SuiteRunner:
         if device["kind"] != suite["kind"] or not device["connected"]:
             raise LabError("Connect a simulated device with the matching profile.", 409)
         plan, scenarios = self.resolve(suite)
+        if read_only(device) and writes_output(suite["planId"], plan.get("steps", ())):
+            raise LabError("Choose a read-only plan for this device setup.", 409)
         report = dict(
             id=str(uuid.uuid4()),
             suite=suite,
@@ -244,9 +250,9 @@ class SuiteRunner:
                 baseline = report["device"].get(
                     "scenarioOutput", report["device"]["value"]
                 )
-                maximum = {"temperature": 50, "valve": 100, "relay": 1}[device["kind"]]
-                if not 0 <= baseline <= maximum:
-                    baseline = 24 if device["kind"] == "temperature" else 0
+                profile = device_profile(device)
+                if not profile.minimum <= baseline <= profile.maximum:
+                    baseline = profile.initial
                 device.update(
                     scenario=copy.deepcopy(case["scenario"]),
                     scenarioCursor=0,

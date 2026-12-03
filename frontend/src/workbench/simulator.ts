@@ -1,5 +1,13 @@
 import type { Scenario } from './ScenarioLibrary';
-export type DeviceKind = 'temperature' | 'valve' | 'relay';
+export type DeviceKind = 'temperature' | 'valve' | 'relay' | 'pressure' | 'custom-sensor';
+export interface MeasurementProfile {
+  name: string;
+  unit: string;
+  min: number;
+  max: number;
+}
+export type DeviceAdapter = 'simulation' | 'serial' | 'mqtt';
+export type ConnectionSetup = keyof typeof connectionSetups;
 export type Fault = 'none' | 'timeout' | 'out-of-range';
 export interface ConnectionCheck {
   checkedAt: string;
@@ -14,7 +22,9 @@ export interface Device {
   scenarioOutput?: number;
   lastContactAt?: string | null;
   diagnostics?: ConnectionCheck[];
-  adapter?: 'simulation' | 'serial' | 'mqtt';
+  adapter?: DeviceAdapter;
+  setup?: ConnectionSetup;
+  measurement?: MeasurementProfile;
   baudrate?: number;
   lastError?: string | null;
   safetyWarning?: string | null;
@@ -88,35 +98,158 @@ export interface LabState {
   blueprints?: import('./backend').Blueprint[];
   testPlans?: import('./backend').SavedPlan[];
 }
+export const connectionSetups = {
+  simulation: { label: 'Virtual device', adapter: 'simulation', readOnly: false },
+  serial: { label: 'USB / RS-232 serial', adapter: 'serial', readOnly: false },
+  mqtt: { label: 'MQTT device', adapter: 'mqtt', readOnly: false },
+  'wifi-mqtt': { label: 'Wi-Fi device via MQTT', adapter: 'mqtt', readOnly: false },
+  'ble-gateway': { label: 'Bluetooth LE via MQTT gateway', adapter: 'mqtt', readOnly: true },
+  'obd-gateway': { label: 'OBD-II via MQTT gateway', adapter: 'mqtt', readOnly: true },
+  'http-gateway': { label: 'HTTP / REST via MQTT gateway', adapter: 'mqtt', readOnly: true },
+} as const satisfies Record<string, { label: string; adapter: DeviceAdapter; readOnly: boolean }>;
+
 export const profiles: Record<
   DeviceKind,
-  { name: string; protocol: Device['protocol']; endpoint: string; unit: string }
+  {
+    name: string;
+    protocol: Device['protocol'];
+    endpoint: string;
+    unit: string;
+    max: number;
+    initial: number;
+    invalid: number;
+    control: number | null;
+  }
 > = {
   temperature: {
     name: 'Temperature sensor',
     protocol: 'MQTT',
     endpoint: 'sim://mqtt/lab/temperature',
     unit: '°C',
+    max: 50,
+    initial: 24,
+    invalid: 95,
+    control: 30,
   },
   valve: {
     name: 'Proportional valve',
     protocol: 'Serial',
     endpoint: 'sim://serial/COM-DEMO',
     unit: '%',
+    max: 100,
+    initial: 0,
+    invalid: 150,
+    control: 75,
   },
-  relay: { name: 'Relay controller', protocol: 'USB', endpoint: 'sim://usb/relay-01', unit: '' },
+  relay: {
+    name: 'Relay controller',
+    protocol: 'USB',
+    endpoint: 'sim://usb/relay-01',
+    unit: '',
+    max: 1,
+    initial: 0,
+    invalid: 150,
+    control: 1,
+  },
+  pressure: {
+    name: 'Pressure gauge',
+    protocol: 'MQTT',
+    endpoint: 'sim://mqtt/lab/pressure',
+    unit: ' kPa',
+    max: 1000,
+    initial: 350,
+    invalid: 1200,
+    control: null,
+  },
+  'custom-sensor': {
+    name: 'Custom sensor',
+    protocol: 'MQTT',
+    endpoint: 'sim://mqtt/lab/custom-sensor',
+    unit: '',
+    max: 100,
+    initial: 50,
+    invalid: 110,
+    control: null,
+  },
 };
+
+export function validMeasurement(
+  value: MeasurementProfile | undefined,
+): value is MeasurementProfile {
+  return (
+    !!value &&
+    typeof value.name === 'string' &&
+    !!value.name.trim() &&
+    value.name.trim().length <= 80 &&
+    typeof value.unit === 'string' &&
+    value.unit.trim().length <= 24 &&
+    typeof value.min === 'number' &&
+    typeof value.max === 'number' &&
+    value.min >= -1e9 &&
+    value.min < value.max &&
+    value.max <= 1e9
+  );
+}
+
+export function deviceProfile(device: Pick<Device, 'kind' | 'measurement'>) {
+  const base = profiles[device.kind];
+  const measurement = device.measurement;
+  if (!measurement) return { ...base, min: 0 };
+  const { name, unit, min, max } = measurement;
+  const span = max - min;
+  return {
+    ...base,
+    name,
+    unit: unit ? ` ${unit}` : '',
+    min,
+    max,
+    initial: min + span / 2,
+    invalid: max + Math.max(1, span / 10),
+  };
+}
+export const readOnlyDevice = (device: Device) =>
+  profiles[device.kind].control === null ||
+  Boolean(device.setup && connectionSetups[device.setup]?.readOnly);
+
+export function planWritesOutput(plan: string, steps: import('./backend').PlanStep[] = []) {
+  return (
+    plan === 'control' ||
+    steps.some(
+      (step) => step.action === 'set' || step.action === 'ui_input' || step.action === 'ui_confirm',
+    )
+  );
+}
+
+export function allowsDevicePlan(
+  device: Device,
+  plan: string,
+  steps: import('./backend').PlanStep[] = [],
+) {
+  return !readOnlyDevice(device) || !planWritesOutput(plan, steps);
+}
+
 export const uid = () => crypto.randomUUID();
-export function createDevice(kind: DeviceKind, name = profiles[kind].name): Device {
+export function createDevice(
+  kind: DeviceKind,
+  name = profiles[kind].name,
+  setup?: ConnectionSetup,
+  measurement?: MeasurementProfile,
+): Device {
+  if (kind === 'custom-sensor' && !validMeasurement(measurement)) {
+    throw new Error('Define the custom sensor measurement before adding the device.');
+  }
+  const profile = deviceProfile({ kind, measurement });
   return {
     id: uid(),
     name,
     kind,
+    ...(setup ? { setup } : {}),
+    ...(measurement ? { measurement: { ...measurement } } : {}),
     protocol: profiles[kind].protocol,
     endpoint: profiles[kind].endpoint,
     connected: false,
     fault: 'none',
-    value: kind === 'temperature' ? 24 : 0,
+    value: profile.initial,
     enabled: false,
   };
 }
@@ -136,13 +269,15 @@ export function logEntry(message: string, level: LogEntry['level'] = 'info'): Lo
   return { id: uid(), time: new Date().toISOString(), level, message };
 }
 export function telemetry(device: Device, tick: number): number {
-  if (device.fault === 'out-of-range') return device.kind === 'temperature' ? 95 : 150;
+  if (device.fault === 'out-of-range') return deviceProfile(device).invalid;
   if (device.kind === 'temperature') return Math.round((24 + Math.sin(tick / 4) * 1.4) * 10) / 10;
   return device.value;
 }
 export const planNames = { smoke: 'Connection & health', control: 'Control response' } as const;
 export type Plan = keyof typeof planNames;
 export function createRun(device: Device, plan: Plan): TestRun {
+  if (!allowsDevicePlan(device, plan))
+    throw new Error('Choose a read-only plan for this device setup.');
   const names =
     plan === 'smoke'
       ? ['Connection handshake', 'Read telemetry', 'Validate operating range']
@@ -177,10 +312,10 @@ export function evaluateStep(device: Device | undefined, name: string): TestStep
   if (!device?.connected) return fail('Device disconnected. Connect the device and retry.');
   if (device.fault === 'timeout')
     return fail('Simulated transport timeout: no acknowledgement received.');
+  const { min, max, unit } = deviceProfile(device);
   if (name === 'Validate operating range' || name === 'Verify response') {
-    const max = device.kind === 'temperature' ? 50 : device.kind === 'valve' ? 100 : 1;
-    if (!Number.isFinite(device.value) || device.value < 0 || device.value > max)
-      return fail(`Reading ${device.value} is outside expected range 0–${max}.`);
+    if (!Number.isFinite(device.value) || device.value < min || device.value > max)
+      return fail(`Reading ${device.value}${unit} is outside expected range ${min}–${max}.`);
   }
   return {
     name,
@@ -189,18 +324,21 @@ export function evaluateStep(device: Device | undefined, name: string): TestStep
       name === 'Connection handshake'
         ? `${device.protocol} simulator acknowledged connection.`
         : name === 'Read telemetry'
-          ? `Received ${device.value}${profiles[device.kind].unit}.`
+          ? `Received ${device.value}${unit}.`
           : name === 'Validate operating range'
-            ? `Reading ${device.value}${profiles[device.kind].unit} is within the operating range.`
+            ? `Reading ${device.value}${unit} is within the operating range.`
             : name === 'Verify response'
-              ? `Observed expected response: ${device.value}${profiles[device.kind].unit}.`
+              ? `Observed expected response: ${device.value}${unit}.`
               : name === 'Restore initial state'
-                ? `Restored ${device.value}${profiles[device.kind].unit}.`
+                ? `Restored ${device.value}${unit}.`
                 : 'Simulator acknowledged command.',
   };
 }
 export function controlValue(device: Device): number {
-  return device.kind === 'temperature' ? 30 : device.kind === 'valve' ? 75 : 1;
+  const output = profiles[device.kind].control;
+  if (output === null || readOnlyDevice(device))
+    throw new Error('This device setup supports read-only telemetry.');
+  return output;
 }
 export function finishRun(run: TestRun, cancelled = false): TestRun {
   return {
@@ -257,7 +395,15 @@ export function isLabState(input: unknown): input is LabState {
         typeof d?.id === 'string' &&
         typeof d.name === 'string' &&
         d.name.length <= 100 &&
-        ['temperature', 'valve', 'relay'].includes(d.kind) &&
+        Object.hasOwn(profiles, d.kind) &&
+        (d.kind === 'custom-sensor'
+          ? validMeasurement(d.measurement)
+          : d.measurement === undefined) &&
+        (d.setup === undefined ||
+          (Object.hasOwn(connectionSetups, d.setup) &&
+            (!d.adapter ||
+              d.adapter === 'simulation' ||
+              d.adapter === connectionSetups[d.setup].adapter))) &&
         ['MQTT', 'Serial', 'USB'].includes(d.protocol) &&
         typeof d.endpoint === 'string' &&
         typeof d.connected === 'boolean' &&

@@ -10,6 +10,8 @@ import ConnectionDiagnostics from './ConnectionDiagnostics';
 import UserManagement from './UserDirectory';
 import PiInventories from './PiInventories';
 import AiTooling from './AiTooling';
+import DeviceSetupWizard, { addNewOption, type NewDevice } from './DeviceSetupWizard';
+import DeviceDiscovery from './DeviceDiscovery';
 import DashboardTabs, { useDashboardTab } from './DashboardTabs';
 import HardwarePreferences, { readHardwarePreferences } from './HardwarePreferences';
 import FirmwareLibrary from './FirmwareLibrary';
@@ -39,11 +41,14 @@ import {
   FiX,
 } from 'react-icons/fi';
 import {
+  allowsDevicePlan,
+  connectionSetups,
   controlValue,
   createDevice,
   createRun,
   Device,
   DeviceKind,
+  deviceProfile,
   evaluateStep,
   Fault,
   finishRun,
@@ -53,7 +58,7 @@ import {
   logEntry,
   Plan,
   planNames,
-  profiles,
+  readOnlyDevice,
   saveState,
   telemetry,
   TestRun,
@@ -74,6 +79,7 @@ const deviceTabs = [
   ['overview', 'Overview'],
   ['devices', 'Devices'],
   ['inspector', 'Inspector'],
+  ['discovery', 'Discover and record'],
 ] as const;
 const benchTabs = [
   ['overview', 'Overview'],
@@ -111,7 +117,7 @@ const reading = (device: Device) =>
     ? device.value
       ? 'ON'
       : 'OFF'
-    : `${device.value}${profiles[device.kind].unit}`;
+    : `${device.value}${deviceProfile(device).unit}`;
 function Status({ value }: { value: string }) {
   return (
     <span className={`status status-${value.toLowerCase()}`}>
@@ -120,6 +126,13 @@ function Status({ value }: { value: string }) {
     </span>
   );
 }
+
+type DeviceWizardRequest = {
+  kind?: DeviceKind;
+  simulationOnly?: boolean;
+  needsOutput?: boolean;
+  onAdded?: (id: string) => void;
+};
 
 export default function Workbench() {
   const navigate = useNavigate();
@@ -170,14 +183,10 @@ export default function Workbench() {
   const [apiToken, setApiToken] = useState(
     () => sessionStorage.getItem('hardware-tester.api-token') ?? '',
   );
-  const [adapter, setAdapter] = useState<'simulation' | 'serial' | 'mqtt'>('simulation');
-  const [endpoint, setEndpoint] = useState('');
   const [selected, setSelected] = useState(() => lab.devices[0]?.id ?? '');
   const [notice, setNotice] = useState('');
   const [storageError, setStorageError] = useState(false);
-  const [modal, setModal] = useState(false);
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<DeviceKind>('temperature');
+  const [deviceWizard, setDeviceWizard] = useState<DeviceWizardRequest>();
   const [plan, setPlan] = useState<string>('smoke');
   const [query, setQuery] = useState('');
   const [viewRun, setViewRun] = useState('');
@@ -188,6 +197,14 @@ export default function Workbench() {
   const tickRef = useRef(0);
   const device = lab.devices.find((d) => d.id === selected);
   const activeRun = lab.runs.find((r) => r.status === 'running');
+  const suiteActive = lab.suiteRuns?.some((run) => run.status === 'running');
+  const canAddDevice =
+    canAdmin &&
+    !busy &&
+    !activeRun &&
+    !suiteActive &&
+    (!serverMode || serverReady) &&
+    lab.devices.length < 100;
   const connected = lab.devices.filter((d) => d.connected).length;
   const finished = lab.runs.filter((r) => r.status === 'passed' || r.status === 'failed');
   const passed = finished.filter((r) => r.status === 'passed').length;
@@ -196,13 +213,13 @@ export default function Workbench() {
     (suiteInspection?.id === viewRun ? suiteInspection : undefined) ??
     lab.runs[0];
   useEffect(() => {
+    const saved = lab.testPlans?.find((p) => p.id === plan && p.kind === device?.kind);
     if (
-      plan !== 'smoke' &&
-      plan !== 'control' &&
-      (!serverMode || !lab.testPlans?.some((p) => p.id === plan && p.kind === device?.kind))
+      (plan !== 'smoke' && plan !== 'control' && (!serverMode || !saved)) ||
+      (device && !allowsDevicePlan(device, plan, saved?.steps))
     )
       setPlan('smoke');
-  }, [plan, serverMode, lab.testPlans, device?.kind]);
+  }, [plan, serverMode, lab.testPlans, device]);
 
   const update = (fn: (state: LabState) => LabState) =>
     setLab((previous) => {
@@ -236,7 +253,12 @@ export default function Workbench() {
     setServerReady(true);
     setServerError('');
   }
-  async function serverAction(path: string, method = 'POST', data: unknown = {}) {
+  async function serverAction(
+    path: string,
+    method = 'POST',
+    data: unknown = {},
+    onError = announce,
+  ) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -245,7 +267,7 @@ export default function Workbench() {
       acceptServer(result);
       return result;
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Backend request failed.');
+      onError(error instanceof Error ? error.message : 'Backend request failed.');
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -366,6 +388,7 @@ export default function Workbench() {
       }
       if (target && target.fault === 'out-of-range')
         target = { ...target, value: telemetry(target, 0) };
+      const profile = deviceProfile(active.original);
       const result = {
         ...evaluateStep(target, stepName),
         startedAt: new Date().toISOString(),
@@ -375,8 +398,8 @@ export default function Workbench() {
         expected:
           stepName === 'Validate operating range'
             ? {
-                min: 0,
-                max: target?.kind === 'temperature' ? 50 : target?.kind === 'valve' ? 100 : 1,
+                min: profile.min,
+                max: profile.max,
               }
             : stepName === 'Verify response' && target
               ? { value: controlValue(target), tolerance: 0 }
@@ -442,10 +465,10 @@ export default function Workbench() {
     const checkedAt = new Date().toISOString();
     const response = device.connected && device.fault !== 'timeout';
     const value = response ? telemetry(device, tickRef.current) : null;
-    const maximum = device.kind === 'temperature' ? 50 : device.kind === 'valve' ? 100 : 1;
+    const { min, max } = deviceProfile(device);
     const status = !response
       ? ('failed' as const)
-      : value! >= 0 && value! <= maximum
+      : value! >= min && value! <= max
         ? ('passed' as const)
         : ('warning' as const);
     const detail = !device.connected
@@ -453,8 +476,8 @@ export default function Workbench() {
       : !response
         ? 'Simulated transport timeout: no acknowledgement received.'
         : status === 'warning'
-          ? `Transport responded, but reading ${value} is outside expected range 0–${maximum}.`
-          : `Received ${value}; within expected range 0–${maximum}.`;
+          ? `Transport responded, but reading ${value} is outside expected range ${min}–${max}.`
+          : `Received ${value}; within expected range ${min}–${max}.`;
     update((state) =>
       record(
         {
@@ -534,9 +557,7 @@ export default function Workbench() {
                     fault === 'out-of-range'
                       ? telemetry({ ...d, fault }, 0)
                       : fault === 'none'
-                        ? d.kind === 'temperature'
-                          ? 24
-                          : 0
+                        ? deviceProfile(d).initial
                         : d.value,
                 }
               : d,
@@ -549,7 +570,7 @@ export default function Workbench() {
     );
   }
   function command(value: number) {
-    if (!device?.connected || activeRun) return;
+    if (!device?.connected || activeRun || readOnlyDevice(device)) return;
     if (serverMode) {
       void serverAction(`/devices/${selected}/command`, 'POST', { value });
       return;
@@ -573,7 +594,7 @@ export default function Workbench() {
               : d,
           ),
         },
-        `${device.name}: sent ${value}${profiles[device.kind].unit} command.`,
+        `${device.name}: sent ${value}${deviceProfile(device).unit} command.`,
         'success',
         device.id,
       ),
@@ -581,6 +602,11 @@ export default function Workbench() {
   }
   async function start(target = device, chosenPlan = plan, releaseSha256?: string) {
     if (!target?.connected || activeRef.current || activeRun || !canOperate || busy) return;
+    const saved = lab.testPlans?.find((item) => item.id === chosenPlan);
+    if (!allowsDevicePlan(target, chosenPlan, saved?.steps)) {
+      announce('Choose a read-only plan for this device setup.');
+      return;
+    }
     setSelected(target.id);
     setPlan(chosenPlan);
     if (serverMode) {
@@ -640,43 +666,36 @@ export default function Workbench() {
     );
     announce('Test cancelled.');
   }
-  function openAddDevice() {
-    const defaults = readHardwarePreferences();
-    setKind(defaults.profile);
-    setAdapter(serverMode && hardwareAllowed ? defaults.adapter : 'simulation');
-    setEndpoint('');
-    setModal(true);
+  function openAddDevice(request: DeviceWizardRequest = {}) {
+    if (canAddDevice) setDeviceWizard(request);
   }
 
-  async function addDevice(event: React.FormEvent) {
-    event.preventDefault();
-    if (!name.trim() || lab.devices.length >= 100) return;
-    if (serverMode) {
-      const result = await serverAction('/devices', 'POST', {
-        kind,
-        name: name.trim(),
-        adapter,
-        endpoint,
-      });
-      if (result?.deviceId) {
-        setSelected(result.deviceId);
-        setModal(false);
-        setName('');
-        setEndpoint('');
-      }
+  async function addDevice(input: NewDevice, onError: (message: string) => void) {
+    if (!canAddDevice || busyRef.current) {
+      onError('Wait for the bench to become available before adding the device.');
       return;
     }
-    const next = createDevice(kind, name.trim());
-    update((state) =>
-      record(
-        { ...state, devices: [...state.devices, next] },
-        `Added ${next.name} (${next.protocol} simulator).`,
-      ),
-    );
-    setSelected(next.id);
-    setModal(false);
-    setName('');
-    announce(`${next.name} added. Connect it to begin.`);
+    let id: string | undefined;
+    if (serverMode) {
+      const result = await serverAction('/devices', 'POST', input, onError);
+      id = result?.deviceId;
+    } else {
+      const next = createDevice(input.kind, input.name, input.setup, input.measurement);
+      id = next.id;
+      update((state) =>
+        record(
+          { ...state, devices: [...state.devices, next] },
+          `Added ${next.name} (${next.protocol} simulator).`,
+          'info',
+          next.id,
+        ),
+      );
+    }
+    if (!id) return;
+    setSelected(id);
+    setDeviceWizard(undefined);
+    deviceWizard?.onAdded?.(id);
+    announce(`${input.name} added. Connect it to begin.`);
   }
   function removeDevice() {
     if (!device || activeRun) return;
@@ -720,7 +739,7 @@ export default function Workbench() {
               />
             </div>
             <strong>{d.name}</strong>
-            <span className="muted">{profiles[d.kind].name}</span>
+            <span className="muted">{deviceProfile(d).name}</span>
             <div className="device-reading">
               {d.connected ? (d.lastError || d.fault === 'timeout' ? '—' : reading(d)) : '—'}
               <span>
@@ -796,11 +815,14 @@ export default function Workbench() {
             <FiLink />
             {device.connected ? 'Disconnect device' : 'Connect device'}
           </button>
+          {device.setup && <p className="helper">{connectionSetups[device.setup].label}</p>}
+          {readOnlyDevice(device) && <p className="helper">Read-only telemetry</p>}
           <ScenarioControls
             key={device.id}
             device={device}
             lab={lab}
             enabled={canOperate && serverMode && serverReady && !busy && !activeRun}
+            canCreate={canAdmin && serverMode && serverReady && !busy && !activeRun && !suiteActive}
             serverMode={serverMode}
             action={serverAction}
           />
@@ -837,7 +859,7 @@ export default function Workbench() {
                 : 'Introduce a failure to verify that your tests catch it.'}
             </p>
           </div>
-          {device.kind !== 'temperature' && (
+          {device.kind !== 'temperature' && !readOnlyDevice(device) && (
             <div className="inspector-section">
               <label>{device.kind === 'valve' ? 'Valve position' : 'Relay output'}</label>
               {device.kind === 'valve' ? (
@@ -899,8 +921,18 @@ export default function Workbench() {
       hardwareAllowed={hardwareAllowed}
       busy={busy}
       canOperate={canOperate}
+      canCreateScenario={canAdmin}
       onSelect={setSelected}
       onPlan={setPlan}
+      onAddDevice={canAddDevice ? () => openAddDevice() : undefined}
+      onAddPlan={
+        canAdmin && !busy && !activeRun && !suiteActive && serverMode && serverReady && device
+          ? () =>
+              navigate(`/ai-tooling?tool=tests&profile=${device.kind}`, {
+                state: { planForDevice: device.id },
+              })
+          : undefined
+      }
       onConnect={() => device && connect(device.id)}
       onStart={(releaseSha256) => start(device, plan, releaseSha256)}
       onCancel={cancel}
@@ -1120,8 +1152,8 @@ export default function Workbench() {
                     </div>
                     <button
                       className="button primary"
-                      disabled={!canAdmin || lab.devices.length >= 100}
-                      onClick={openAddDevice}
+                      disabled={!canAddDevice}
+                      onClick={() => openAddDevice()}
                     >
                       <FiPlus /> Add device
                     </button>
@@ -1235,12 +1267,12 @@ export default function Workbench() {
                     <div>
                       <span className="eyebrow">VIRTUAL HARDWARE</span>
                       <h1>Device bench</h1>
-                      <p>Explore simulated transports and control device behavior.</p>
+                      <p>Set up hardware, review telemetry, and control simulated devices.</p>
                     </div>
                     <button
                       className="button primary"
-                      disabled={!canAdmin || lab.devices.length >= 100}
-                      onClick={openAddDevice}
+                      disabled={!canAddDevice}
+                      onClick={() => openAddDevice()}
                     >
                       <FiPlus /> Add device
                     </button>
@@ -1250,7 +1282,28 @@ export default function Workbench() {
                     selected={deviceTab}
                     label="Device bench sections"
                   />
-                  <div className="toolbar dashboard-panel" hidden={deviceTab === 'inspector'}>
+                  <div className="dashboard-panel" hidden={deviceTab !== 'discovery'}>
+                    <DeviceDiscovery
+                      canScan={serverMode && serverReady && canOperate}
+                      canSave={
+                        serverMode && serverReady && canAdmin && !busy && !activeRun && !suiteActive
+                      }
+                      saveUnavailable={
+                        !serverMode || !serverReady
+                          ? 'Connect to the Flask engine to save a scenario.'
+                          : !canAdmin
+                            ? 'An administrator can save this scenario.'
+                            : 'Wait for the bench to be idle before saving.'
+                      }
+                      saveScenario={(data, onError) =>
+                        serverAction('/scenarios', 'POST', data, onError)
+                      }
+                    />
+                  </div>
+                  <div
+                    className="toolbar dashboard-panel"
+                    hidden={deviceTab === 'inspector' || deviceTab === 'discovery'}
+                  >
                     <label className="search">
                       <FiSearch />
                       <input
@@ -1270,7 +1323,10 @@ export default function Workbench() {
                       <FiLink /> Connect all
                     </button>
                   </div>
-                  <div className={deviceTab === 'overview' ? 'workspace-grid' : undefined}>
+                  <div
+                    className={deviceTab === 'overview' ? 'workspace-grid' : undefined}
+                    hidden={deviceTab === 'discovery'}
+                  >
                     <div className="dashboard-panel" hidden={deviceTab === 'inspector'}>
                       {deviceCards(true)}
                     </div>
@@ -1280,7 +1336,10 @@ export default function Workbench() {
                           Device to inspect
                           <select
                             value={selected}
-                            onChange={(event) => setSelected(event.target.value)}
+                            onChange={(event) => {
+                              if (event.target.value === addNewOption) openAddDevice();
+                              else setSelected(event.target.value);
+                            }}
                           >
                             {!lab.devices.length && <option value="">No devices available</option>}
                             {lab.devices.map((item) => (
@@ -1288,6 +1347,7 @@ export default function Workbench() {
                                 {item.name}
                               </option>
                             ))}
+                            {canAddDevice && <option value={addNewOption}>Add new device…</option>}
                           </select>
                         </label>
                       )}
@@ -1376,6 +1436,12 @@ export default function Workbench() {
                   enabled={canOperate && serverMode && serverReady && !busy}
                   canAdmin={canAdmin}
                   action={serverAction}
+                  onAddDevice={
+                    canAddDevice
+                      ? (kind, needsOutput, onAdded) =>
+                          openAddDevice({ kind, needsOutput, simulationOnly: true, onAdded })
+                      : undefined
+                  }
                   onReport={(run) => {
                     setSuiteInspection(run);
                     setViewRun(run.id);
@@ -1544,6 +1610,14 @@ export default function Workbench() {
                   busy={busy}
                   action={serverAction}
                   canPrepareBaseline={canOperate && (!serverMode || serverReady)}
+                  onUseDraft={(deviceId, planId) => {
+                    const target = labRef.current.devices.find((entry) => entry.id === deviceId);
+                    const saved = labRef.current.testPlans?.find((entry) => entry.id === planId);
+                    if (!target || saved?.kind !== target.kind) return;
+                    setSelected(deviceId);
+                    setPlan(planId);
+                    navigate('/tests?tab=run');
+                  }}
                   onBaseline={(target) => {
                     if (target.adapter && target.adapter !== 'simulation' && !hardwareAllowed) {
                       announce('This workspace has hardware adapters disabled.');
@@ -1833,125 +1907,23 @@ export default function Workbench() {
           </button>
         </div>
       )}
-      {modal && (
-        <div className="modal-backdrop" onClick={() => setModal(false)}>
-          <section
-            className="lab-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="add-title"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setModal(false);
-              if (e.key === 'Tab') {
-                const items = Array.from(
-                  e.currentTarget.querySelectorAll<HTMLElement>('button,input,select'),
-                );
-                const first = items[0],
-                  last = items[items.length - 1];
-                if (e.shiftKey && document.activeElement === first) {
-                  e.preventDefault();
-                  last.focus();
-                } else if (!e.shiftKey && document.activeElement === last) {
-                  e.preventDefault();
-                  first.focus();
-                }
-              }
-            }}
-          >
-            <div className="panel-heading">
-              <div>
-                <span className="eyebrow">EXPAND YOUR BENCH</span>
-                <h2 id="add-title">{serverMode ? 'Add a device' : 'Add a virtual device'}</h2>
-              </div>
-              <button
-                className="icon-button"
-                aria-label="Close dialog"
-                onClick={() => setModal(false)}
-              >
-                <FiX />
-              </button>
-            </div>
-            <form onSubmit={addDevice}>
-              <label>
-                Device name
-                <input
-                  autoFocus
-                  required
-                  maxLength={100}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Outlet temperature"
-                />
-              </label>
-              {serverMode && (
-                <>
-                  <label>
-                    Transport adapter
-                    <select
-                      value={adapter}
-                      onChange={(e) => setAdapter(e.target.value as typeof adapter)}
-                    >
-                      <option value="simulation">Simulation · no physical hardware</option>
-                      <option value="serial" disabled={!hardwareAllowed}>
-                        Real serial · JSON protocol
-                      </option>
-                      <option value="mqtt" disabled={!hardwareAllowed}>
-                        Real MQTT · JSON protocol
-                      </option>
-                    </select>
-                  </label>
-                  {adapter !== 'simulation' && (
-                    <label>
-                      Connection endpoint
-                      <input
-                        required
-                        value={endpoint}
-                        onChange={(e) => setEndpoint(e.target.value)}
-                        placeholder={
-                          adapter === 'serial'
-                            ? 'COM3 or /dev/ttyUSB0'
-                            : 'mqtt://localhost:1883/lab/device'
-                        }
-                      />
-                      <p className="helper">
-                        Connect only devices implementing the documented Hardware Tester JSON
-                        command protocol. Real commands can change outputs.
-                      </p>
-                    </label>
-                  )}
-                </>
-              )}
-              <label>
-                Hardware profile
-                <select value={kind} onChange={(e) => setKind(e.target.value as DeviceKind)}>
-                  {Object.entries(profiles).map(([id, p]) => (
-                    <option key={id} value={id}>
-                      {p.name} · {p.protocol}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="profile-preview">
-                <FiCpu />
-                <div>
-                  <strong>{profiles[kind].protocol} simulator</strong>
-                  <p className="mono">{profiles[kind].endpoint}</p>
-                </div>
-              </div>
-              <button
-                className="button primary full"
-                disabled={
-                  !name.trim() ||
-                  busy ||
-                  (serverMode && adapter !== 'simulation' && !endpoint.trim())
-                }
-              >
-                <FiPlus /> Add to bench
-              </button>
-            </form>
-          </section>
-        </div>
+      {deviceWizard && (
+        <DeviceSetupWizard
+          initialKind={deviceWizard.kind ?? readHardwarePreferences().profile}
+          measurements={lab.devices.flatMap((device) =>
+            device.measurement ? [device.measurement] : [],
+          )}
+          initialSetup={
+            deviceWizard.simulationOnly ? 'simulation' : readHardwarePreferences().adapter
+          }
+          lockProfile={!!deviceWizard.kind}
+          simulationOnly={!!deviceWizard.simulationOnly}
+          needsOutput={!!deviceWizard.needsOutput}
+          liveAvailable={serverMode && serverReady && hardwareAllowed}
+          busy={busy}
+          onClose={() => setDeviceWizard(undefined)}
+          onCreate={addDevice}
+        />
       )}
     </div>
   );

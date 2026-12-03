@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { FiCheck, FiChevronRight, FiPlay } from 'react-icons/fi';
-import { Device, LabState, TestRun, planNames, profiles } from './simulator';
+import { Device, deviceProfile, LabState, TestRun, planNames } from './simulator';
 import { ScenarioControls } from './ScenarioLibrary';
 import { ServerResponse } from './backend';
 import './guided-test.css';
@@ -54,9 +54,9 @@ export default function GuidedTest({
   const run = lab.runs.find((r) => r.id === runId);
   const capturedDevice = run?.configuration?.device;
   const unit = capturedDevice
-    ? profiles[capturedDevice.kind].unit
+    ? deviceProfile(capturedDevice).unit
     : run?.deviceId === device?.id && device
-      ? profiles[device.kind].unit
+      ? deviceProfile(device).unit
       : '';
   const saved = serverMode
     ? lab.testPlans?.find((p) => p.id === plan && p.kind === device?.kind)
@@ -140,7 +140,7 @@ export default function GuidedTest({
             {device && (
               <div className="guided-hookup">
                 <strong>
-                  {profiles[device.kind].name} ·{' '}
+                  {deviceProfile(device).name} ·{' '}
                   {simulated ? 'Simulated input' : `${device.adapter?.toUpperCase()} hardware`}
                 </strong>
                 <code>{device.endpoint}</code>

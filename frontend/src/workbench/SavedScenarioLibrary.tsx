@@ -8,6 +8,7 @@ export const scenarioBehaviors: Record<ScenarioFrame['behavior'], string> = {
   timeout: 'No response / timeout',
   'out-of-range': 'Out-of-range reading',
   delay: 'Delayed response',
+  reading: 'Recorded reading',
 };
 
 export default function SavedScenarioLibrary({
@@ -157,6 +158,10 @@ export default function SavedScenarioLibrary({
           <i className="delay" />
           Delayed
         </span>
+        <span>
+          <i className="reading" />
+          Recorded
+        </span>
       </div>
       <div className="scenario-library-tray">
         {filtered.slice(current * rows, (current + 1) * rows).map((s) => {
@@ -196,7 +201,7 @@ export default function SavedScenarioLibrary({
                 aria-label={s.frames
                   .map(
                     (f) =>
-                      `${f.count} ${scenarioBehaviors[f.behavior]}${f.behavior === 'delay' ? ` at ${f.delayMs} milliseconds` : ''}`,
+                      `${f.count} ${scenarioBehaviors[f.behavior]}${f.behavior === 'reading' ? ` of ${f.value}` : ''}${f.delayMs ? ` with ${f.delayMs} milliseconds delay` : ''}`,
                   )
                   .join(', ')}
               >
@@ -218,7 +223,8 @@ export default function SavedScenarioLibrary({
                           {String(i + 1).padStart(2, '0')}
                         </span>
                         <b>{f.count}×</b> {scenarioBehaviors[f.behavior]}
-                        {f.behavior === 'delay' ? ` · ${f.delayMs} ms` : ''}
+                        {f.behavior === 'reading' && ` · ${f.value}`}
+                        {!!f.delayMs && ` · ${f.delayMs} ms`}
                       </li>
                     ))}
                   </ol>

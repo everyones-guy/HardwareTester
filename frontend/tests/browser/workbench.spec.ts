@@ -83,6 +83,8 @@ test('add, search, control, and remove a virtual relay', async ({ page }) => {
   await page.getByRole('button', { name: 'Add device', exact: true }).click();
   await page.getByLabel('Device name').fill('Outlet relay');
   await page.getByLabel('Hardware profile').selectOption('relay');
+  await page.getByRole('button', { name: 'Continue to connection' }).click();
+  await page.getByRole('button', { name: 'Review device' }).click();
   await page.getByRole('button', { name: 'Add to bench' }).click();
   await expect(page.locator('.inspector h2')).toHaveText('Outlet relay');
   await page.getByLabel('Search devices').fill('Outlet');

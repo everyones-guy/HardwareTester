@@ -1,0 +1,351 @@
+.device-discovery {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1060px) {
+  .device-discovery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.device-discovery .panel {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: clamp(16px, 2.4vw, 24px);
+  min-width: 0;
+  margin: 0;
+  overflow: visible;
+}
+
+.discovery-review,
+.discovery-guide,
+.discovery-migrate {
+  grid-column: 1 / -1;
+}
+
+.device-discovery :is(p, h2, dl) {
+  margin: 0;
+}
+
+.discovery-heading {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+}
+
+.discovery-heading p,
+.discovery-note {
+  color: #506869;
+}
+
+.discovery-heading p {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.discovery-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #edf6ef;
+  color: var(--green);
+  font-size: 19px;
+}
+
+.discovery-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  min-height: 84px;
+  border: 1px dashed #9dbbb3;
+  border-radius: 9px;
+  background: #f5faf7;
+}
+
+.discovery-file:hover:has(button:enabled),
+.discovery-file[data-dragging='true'] {
+  border-color: var(--green);
+  background: #eaf5ef;
+}
+
+.discovery-file:has(button:focus-visible) {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+
+.discovery-file > svg {
+  width: 25px;
+  height: 25px;
+  flex: 0 0 auto;
+  color: var(--green);
+}
+
+.workbench .discovery-file button {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1b4b40;
+  font-weight: 700;
+  text-align: start;
+}
+
+.discovery-file button::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.discovery-file small,
+.discovery-migrate small {
+  display: block;
+  color: #506869;
+}
+
+.discovery-actions,
+.discovery-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.device-discovery .discovery-status {
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+.device-discovery .discovery-status[role='alert'] {
+  color: #8c372b;
+  background: #fff0eb;
+}
+
+.workbench .discovery-ports {
+  padding: 0;
+}
+
+.workbench .discovery-ports > div {
+  padding: 8px 0;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.discovery-ports dt {
+  font-weight: 700;
+}
+
+.workbench .discovery-ports dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+
+.discovery-guide {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #f0f6f3;
+}
+
+.discovery-guide summary {
+  width: fit-content;
+  color: #204940;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.discovery-guide summary svg {
+  margin: 0 5px 0 2px;
+  vertical-align: text-bottom;
+}
+
+.discovery-guide p,
+.discovery-guide .text-button {
+  margin-top: 10px;
+}
+
+.discovery-guide pre {
+  padding: 10px;
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.discovery-platforms {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.discovery-platforms button {
+  padding: 6px 10px;
+  border: 1px solid #c5d6ce;
+  border-radius: 6px;
+  background: #fff;
+  color: #204940;
+}
+
+.discovery-platforms button[aria-pressed='true'] {
+  border-color: #2a6856;
+  background: #2a6856;
+  color: #fff;
+}
+
+.discovery-signal {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: 9px;
+  background: #182e33;
+  color: #e3f3ec;
+}
+
+.discovery-signal span,
+.discovery-signal small {
+  display: block;
+  color: #b0d0c4;
+}
+
+.discovery-signal strong {
+  display: block;
+  font-size: clamp(18px, 2.7vw, 27px);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.discovery-bars {
+  display: flex;
+  gap: clamp(3px, 0.8vw, 9px);
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: 64px;
+  padding: 0 2px 5px;
+  border-bottom: 1px solid #517870;
+}
+
+.discovery-bars i {
+  flex: 1 1 0;
+  max-width: 40px;
+  border-radius: 3px 3px 0 0;
+  background: #80c4ab;
+}
+
+.workbench .discovery-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+}
+
+.workbench .discovery-checkbox input[type='checkbox'] {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.discovery-table {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.discovery-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.workbench .discovery-table :is(td, th) {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.workbench .discovery-table th {
+  color: #465f58;
+  font-size: 11px;
+}
+
+.workbench .discovery-table td {
+  font-size: 13px;
+}
+
+.discovery-table thead,
+.discovery-table tr:nth-child(even) {
+  background: #f4f8f6;
+}
+
+.discovery-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.discovery-start select,
+.device-discovery form input {
+  max-width: 360px;
+}
+
+.device-discovery form {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.device-discovery form label {
+  width: 100%;
+}
+
+.device-discovery form label input {
+  display: block;
+}
+
+.discovery-migrate > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+}
+
+.discovery-migrate a {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: #204940;
+  text-decoration: none;
+}
+
+.discovery-migrate a:hover {
+  border-color: #a4c0b5;
+  background: #f5faf7;
+}
+
+.discovery-migrate svg {
+  margin-top: 3px;
+}
+
+@media (max-width: 500px) {
+  .discovery-signal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

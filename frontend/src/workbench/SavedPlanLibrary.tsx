@@ -3,8 +3,8 @@ import { FiChevronDown, FiChevronLeft, FiChevronRight, FiSearch } from 'react-ic
 import { NavLink } from 'react-router-dom';
 import { SavedPlan } from './backend';
 import { SavedSteps, stepActions } from './PlanStepRow';
+import { profiles } from './simulator';
 
-const profiles = { temperature: 'Temperature sensor', valve: 'Valve', relay: 'Relay' };
 export default function SavedPlanLibrary({
   plans,
   enabled,
@@ -133,7 +133,7 @@ export default function SavedPlanLibrary({
       <div className="plan-catalog-tabs" role="group" aria-label="Filter plan profile">
         {['all', ...Object.keys(profiles)].map((k) => (
           <button key={k} aria-pressed={profile === k} onClick={() => filter(() => setProfile(k))}>
-            {k === 'all' ? 'All profiles' : profiles[k as SavedPlan['kind']]}{' '}
+            {k === 'all' ? 'All profiles' : profiles[k as SavedPlan['kind']].name}{' '}
             <span>{plans.filter((p) => k === 'all' || p.kind === k).length}</span>
           </button>
         ))}
@@ -171,7 +171,7 @@ export default function SavedPlanLibrary({
                 <span className="plan-card-name">
                   <strong>{p.name}</strong>
                   <small>
-                    {profiles[p.kind]} · version {p.version} · {p.steps.length}{' '}
+                    {profiles[p.kind]?.name ?? p.kind} · version {p.version} · {p.steps.length}{' '}
                     {p.steps.length === 1 ? 'step' : 'steps'}
                   </small>
                 </span>

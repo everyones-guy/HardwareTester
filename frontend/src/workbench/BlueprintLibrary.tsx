@@ -85,7 +85,7 @@ export default function BlueprintLibrary({
           <h2>Import controller blueprint</h2>
           <p>
             Supports your original peripherals and controller.peripherals formats, plus exported
-            bench blueprints. Supported profiles are temperature, valve, and relay.
+            bench blueprints. Supported profiles include temperature, pressure, valve, and relay.
           </p>
           <label>
             JSON file

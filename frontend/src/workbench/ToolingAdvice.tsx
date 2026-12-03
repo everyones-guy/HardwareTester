@@ -6,7 +6,14 @@ import BenchSetupPresets from './BenchSetupPresets';
 import { aiSuggestionsPath, workspaceRequest, type AiConfig, type AiUsage } from './backend';
 import { type HardwareAdapter, readHardwarePreferences } from './HardwarePreferences';
 import { planKey } from './resultMetrics';
-import { type Device, type DeviceKind, type LabState, type TestRun, profiles } from './simulator';
+import {
+  deviceProfile,
+  type Device,
+  type DeviceKind,
+  type LabState,
+  type TestRun,
+  profiles,
+} from './simulator';
 
 type Adapter = HardwareAdapter;
 type AdviceRequest =
@@ -125,7 +132,7 @@ export function TestSuggestions({
           </label>
           <div className="ai-tooling-results">
             <p>
-              {profiles[device.kind].name} · {finished.length} recorded completed runs
+              {deviceProfile(device).name} · {finished.length} recorded completed runs
             </p>
             <ul>
               <li>

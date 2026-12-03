@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { addNewOption } from './DeviceSetupWizard';
+import { NavLink, useLocation } from 'react-router-dom';
 import { FiCheck, FiCpu, FiLink, FiPlay, FiSquare, FiX } from 'react-icons/fi';
-import { Device, LabState, TestRun, profiles, planNames } from './simulator';
+import { allowsDevicePlan, Device, deviceProfile, LabState, TestRun, planNames } from './simulator';
 import { ServerResponse, workspaceRequest } from './backend';
 import { ScenarioControls } from './ScenarioLibrary';
 import { stepSummary } from './PlanStepRow';
@@ -38,13 +39,13 @@ function SignalMonitor({ device }: { device?: Device }) {
   return (
     <section className="bench-display" aria-label="Signal monitor">
       <header>
-        <span>INPUT / {device ? profiles[device.kind].name : 'NO DEVICE'}</span>
+        <span>INPUT / {device ? deviceProfile(device).name : 'NO DEVICE'}</span>
         <span>{device?.connected ? 'CONNECTED' : 'NO CONNECTION'}</span>
       </header>
       <div className="bench-reading">
         <strong>{reading}</strong>
         <span>
-          {device?.kind === 'relay' ? 'RELAY STATE' : device ? profiles[device.kind].unit : ''}
+          {device?.kind === 'relay' ? 'RELAY STATE' : device ? deviceProfile(device).unit : ''}
         </span>
         <small>
           {device?.adapter && device.adapter !== 'simulation'
@@ -79,7 +80,7 @@ function SignalMonitor({ device }: { device?: Device }) {
         <span>RECEIVED READINGS · {values.length}/40</span>
         <span>
           {values.length
-            ? `${min}–${max} ${device ? profiles[device.kind].unit : ''}`
+            ? `${min}–${max}${device ? deviceProfile(device).unit : ''}`
             : 'AWAITING INPUT'}
         </span>
       </footer>
@@ -99,8 +100,11 @@ export default function TestBench({
   hardwareAllowed,
   busy,
   canOperate,
+  canCreateScenario,
   onSelect,
   onPlan,
+  onAddDevice,
+  onAddPlan,
   onConnect,
   onStart,
   onCancel,
@@ -119,8 +123,11 @@ export default function TestBench({
   hardwareAllowed: boolean;
   busy: boolean;
   canOperate: boolean;
+  canCreateScenario: boolean;
   onSelect: (id: string) => void;
   onPlan: (id: string) => void;
+  onAddDevice?: () => void;
+  onAddPlan?: () => void;
   onConnect: () => void;
   onStart: (releaseSha256?: string) => Promise<string | undefined>;
   onCancel: () => void;
@@ -128,7 +135,10 @@ export default function TestBench({
   onExport: (run: TestRun) => void;
   onResults: (run: TestRun) => void;
 }) {
-  const [emulationOpen, setEmulationOpen] = useState(false);
+  const returnedScenario = useLocation().state?.scenarioSelection;
+  const [emulationOpen, setEmulationOpen] = useState(
+    () => !!returnedScenario && returnedScenario.deviceId === device?.id,
+  );
   const [guided, setGuided] = useState(false);
   const [releases, setReleases] = useState<{ sha256: string; name: string; version: string }[]>([]);
   const [releaseSha256, setReleaseSha256] = useState('');
@@ -153,7 +163,10 @@ export default function TestBench({
     ? lab.testPlans?.find((p) => p.id === plan && p.kind === device?.kind)
     : undefined;
   const available = !serverMode || serverReady;
-  const planReady = !!device && (!!selectedPlan || plan in planNames);
+  const planReady =
+    !!device &&
+    (!!selectedPlan || plan in planNames) &&
+    allowsDevicePlan(device, plan, selectedPlan?.steps);
   const suiteActive = lab.suiteRuns?.some((r) => r.status === 'running') ?? false;
   const hardware = !!device?.adapter && device.adapter !== 'simulation';
   const transportReady = !hardware || (serverMode && serverReady && hardwareAllowed);
@@ -266,7 +279,9 @@ export default function TestBench({
               aria-label="Target device"
               value={selected}
               disabled={!!activeRun || suiteActive}
-              onChange={(e) => onSelect(e.target.value)}
+              onChange={(e) =>
+                e.target.value === addNewOption ? onAddDevice?.() : onSelect(e.target.value)
+              }
             >
               {!lab.devices.length && <option value="">No devices available</option>}
               {lab.devices.map((d) => (
@@ -274,6 +289,7 @@ export default function TestBench({
                   {d.name}
                 </option>
               ))}
+              {onAddDevice && <option value={addNewOption}>Add new device…</option>}
             </select>
           </label>
           <div className="bench-hookup">
@@ -300,22 +316,30 @@ export default function TestBench({
               aria-label="Test plan"
               value={plan}
               disabled={!!activeRun || suiteActive}
-              onChange={(e) => onPlan(e.target.value)}
+              onChange={(e) =>
+                e.target.value === addNewOption ? onAddPlan?.() : onPlan(e.target.value)
+              }
             >
               {!planReady && <option value={plan}>Choose an available plan</option>}
-              {Object.entries(planNames).map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
+              {Object.entries(planNames)
+                .filter(([id]) => !device || allowsDevicePlan(device, id))
+                .map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
               {serverMode &&
                 lab.testPlans
-                  ?.filter((p) => p.kind === device?.kind)
+                  ?.filter(
+                    (p) =>
+                      device && p.kind === device.kind && allowsDevicePlan(device, p.id, p.steps),
+                  )
                   .map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name} · v{p.version}
                     </option>
                   ))}
+              {onAddPlan && <option value={addNewOption}>Add new plan…</option>}
             </select>
           </label>
           <p className="bench-plan-summary">
@@ -361,6 +385,7 @@ export default function TestBench({
       {device && !hardware && (
         <details
           className="bench-emulation"
+          open={emulationOpen}
           onToggle={(e) => setEmulationOpen(e.currentTarget.open)}
         >
           <summary>
@@ -377,6 +402,7 @@ export default function TestBench({
               device={device}
               lab={lab}
               enabled={editable && serverMode}
+              canCreate={canCreateScenario && editable && serverMode}
               serverMode={serverMode}
               action={action}
             />

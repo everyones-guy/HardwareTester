@@ -19,4 +19,4 @@ Choose a cap from 64 to 900 tokens. The simulator drops trailing suggestions or 
 
 ## Configure an endpoint later
 
-`LAB_AI_MODE=endpoint` preserves the existing connection to a model server. Set `LAB_AI_BASE_URL`, `LAB_AI_MODEL`, and `LAB_AI_API_KEY` when required. `LAB_AI_MAX_OUTPUT_TOKENS` sets the limit per reply and defaults to 900. Each supported request shows provider-reported token counts when the response includes them. The **Model and token lab** continues to use simulation in endpoint mode. The [roadmap](ROADMAP.md) tracks live-model validation.
+`LAB_AI_MODE=endpoint` preserves the existing connection to a model server. Set `LAB_AI_BASE_URL`, `LAB_AI_MODEL`, and `LAB_AI_API_KEY` when required. `LAB_AI_MAX_OUTPUT_TOKENS` sets the limit per reply and defaults to 900. Each supported request shows provider-reported token counts when the response includes them. The full-versus-compact prompt comparison continues to use simulation in endpoint mode. See the [Phase 4 walkthrough](PHASE-4.md) for endpoint testing on one synthetic case.

@@ -125,6 +125,12 @@ const guides: { id: string; title: string; steps: GuideStep[] }[] = [
         body: 'After restarting Flask, refresh the configuration status and run the reply check. A simulated result confirms the local JSON reply path. An endpoint result confirms that Flask reached the model and received the expected JSON.',
         connection: true,
       },
+      {
+        title: 'Evaluate one fixture',
+        body: 'Choose a synthetic log or suggestion case, set an output cap, and check expected and extra items. In endpoint mode, the tool makes one model request and shows provider-reported usage alongside the simulator estimate when available.',
+        destination: '/ai-tooling?tool=model',
+        link: 'Open the model and token lab',
+      },
     ],
   },
 ];

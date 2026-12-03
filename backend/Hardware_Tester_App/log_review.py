@@ -1,24 +1,28 @@
 """Read-only workbench assistance using a server-configured model."""
 
 from threading import BoundedSemaphore
+from time import monotonic
 
 from flask import jsonify, request
 
 from .ai_model import (
     MAX_OUTPUT_TOKENS,
     MIN_OUTPUT_TOKENS,
+    ModelError,
     model_endpoint,
     model_json,
     output_limit,
 )
 from .ai_simulation import EVALUATION_CASES, simulate_json
-from .lab import LabError
+from .device_profiles import PROFILES
+from .lab import LabError, now
 
 LOG_REVIEW = "/api/lab/ai/log-review"
 AI_SUGGESTIONS = "/api/lab/ai/suggestions"
 AI_CONNECTION_TEST = "/api/lab/ai/connection-test"
 AI_EVALUATION = "/api/lab/ai/evaluation"
-AI_ASSISTANCE_PATHS = (LOG_REVIEW, AI_SUGGESTIONS, AI_CONNECTION_TEST)
+AI_CASES = "/api/lab/ai/evaluation/cases"
+AI_ASSISTANCE_PATHS = (LOG_REVIEW, AI_SUGGESTIONS, AI_CONNECTION_TEST, AI_CASES)
 LOG_LIMIT = 40
 HIGHLIGHT_LIMIT = 8
 INSTRUCTIONS = (
@@ -79,9 +83,9 @@ def review(complete, logs, *, compact=True):
                 raise ValueError("Invalid highlight")
             highlights[number] = reason.strip()
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise LabError(
+        raise ModelError(
             "The model returned invalid log highlights. Try again or review errors by level.",
-            502,
+            usage,
         ) from exc
     return {
         "highlights": [
@@ -117,14 +121,30 @@ def suggestions(complete, context, options):
                 raise ValueError("Invalid suggestion")
             selected[key] = reason.strip()
     except (ValueError, KeyError, TypeError) as exc:
-        raise LabError(
+        raise ModelError(
             "The model returned invalid suggestions. Try again or use the checklist.",
-            502,
+            usage,
         ) from exc
     return [
         {"id": key, "title": options[key], "reason": reason}
         for key, reason in selected.items()
     ], usage
+
+
+def evaluation_logs(rows):
+    return [
+        {"id": i, "level": level, "message": message}
+        for i, (level, message) in enumerate(rows, 1)
+    ]
+
+
+def score(expected, found, labels):
+    return {
+        "expected": len(expected),
+        "matched": sum(key in found for key in expected),
+        "extra": sum(key not in expected for key in found),
+        "missed": [labels[key] for key in expected if key not in found],
+    }
 
 
 def evaluate_log_profiles(limit):
@@ -134,27 +154,90 @@ def evaluate_log_profiles(limit):
     profiles = []
     for compact in (False, True):
         results = []
-        for title, rows, expected in EVALUATION_CASES:
-            logs = [
-                {"id": i, "level": level, "message": message}
-                for i, (level, message) in enumerate(rows, 1)
-            ]
+        for _, title, rows, expected in EVALUATION_CASES:
+            logs = evaluation_logs(rows)
             result = review(simulated, logs, compact=compact)
-            found = {item["entry"]["id"] for item in result["highlights"]}
-            results.append(
-                {
-                    "title": title,
-                    "expected": len(expected),
-                    "matched": len(found.intersection(expected)),
-                    "extra": len(found.difference(expected)),
-                    "missed": [
-                        logs[i - 1]["message"] for i in expected if i not in found
-                    ],
-                    **result,
-                }
-            )
+            found = [item["entry"]["id"] for item in result["highlights"]]
+            labels = {entry["id"]: entry["message"] for entry in logs}
+            results.append({"title": title, **score(expected, found, labels), **result})
         profiles.append({"name": "Compact" if compact else "Full", "cases": results})
     return profiles
+
+
+LOG_CASES = {
+    identity: (title, rows, expected)
+    for identity, title, rows, expected in EVALUATION_CASES
+}
+LOG_CASES["intermittent-sensor"] = (
+    "Intermittent reading with a healthy retry",
+    [
+        ("info", "Sensor diagnostic started."),
+        ("error", "The first sensor request timed out."),
+        ("success", "Sensor recovered after retry with a reading of 24 °C."),
+        ("info", "Sensor diagnostic ended."),
+    ],
+    (2, 3),
+)
+ADVICE_CASES = {
+    "simulator-recovery": (
+        "Test suggestions after a simulated failure",
+        {
+            "task": "tests",
+            "profile": "temperature",
+            "adapter": "simulation",
+            "connected": True,
+            "runCounts": {"passed": 0, "failed": 2, "cancelled": 0},
+        },
+        TEST_OPTIONS,
+        ("baseline", "recovery"),
+    ),
+    "serial-setup": (
+        "Serial bench setup suggestions",
+        {"task": "setup", "profile": "valve", "adapter": "serial"},
+        SETUP_OPTIONS,
+        ("connection", "diagnostic"),
+    ),
+}
+
+
+def evaluate_case(complete, identity, profile):
+    started = monotonic()
+    try:
+        if identity in LOG_CASES:
+            _, rows, expected = LOG_CASES[identity]
+            logs = evaluation_logs(rows)
+            labels = {entry["id"]: entry["message"] for entry in logs}
+            result = review(complete, logs, compact=profile == "compact")
+            returned = {
+                item["entry"]["id"]: item["reason"] for item in result["highlights"]
+            }
+            usage = result["usage"]
+        else:
+            _, context, labels, expected = ADVICE_CASES[identity]
+            result, usage = suggestions(complete, context, labels)
+            returned = {item["id"]: item["reason"] for item in result}
+    except ModelError as exc:
+        return {
+            "status": "failed",
+            "error": str(exc),
+            "usage": exc.usage,
+            "elapsedMs": round((monotonic() - started) * 1000),
+        }
+    return {
+        "status": "completed",
+        "elapsedMs": round((monotonic() - started) * 1000),
+        "usage": usage,
+        "score": score(expected, returned, labels),
+        "evidence": [
+            {
+                "id": key,
+                "label": labels[key],
+                "reason": reason,
+                "expected": key in expected,
+            }
+            for key, reason in returned.items()
+        ],
+    }
 
 
 def register_log_review(app, lab):
@@ -177,7 +260,7 @@ def register_log_review(app, lab):
                 503,
             )
 
-    def complete(instructions, context):
+    def complete(instructions, context, budget=limit):
         require_model()
         if not slot.acquire(blocking=False):
             raise LabError(
@@ -185,15 +268,19 @@ def register_log_review(app, lab):
             )
         try:
             if mode == "simulated":
-                return simulate_json(instructions, context, limit)
-            return model_json(endpoint, model, key, instructions, context, limit)
+                return simulate_json(instructions, context, budget)
+            return model_json(endpoint, model, key, instructions, context, budget)
         finally:
             slot.release()
 
     @app.get("/api/lab/ai/config")
     def log_review_config():
         return jsonify(
-            configured=configured, limit=LOG_LIMIT, mode=mode, outputLimit=limit
+            configured=configured,
+            limit=LOG_LIMIT,
+            mode=mode,
+            outputLimit=limit,
+            modelId=model if mode == "endpoint" and configured else None,
         )
 
     @app.get(AI_EVALUATION)
@@ -210,6 +297,72 @@ def register_log_review(app, lab):
             )
         return jsonify(
             mode="simulated", outputLimit=budget, profiles=evaluate_log_profiles(budget)
+        )
+
+    @app.get(AI_CASES)
+    def ai_cases():
+        return jsonify(
+            cases=[
+                {"id": identity, "title": fixture[0], "kind": kind}
+                for kind, fixtures in (
+                    ("logs", LOG_CASES),
+                    ("suggestions", ADVICE_CASES),
+                )
+                for identity, fixture in fixtures.items()
+            ]
+        )
+
+    @app.post(AI_CASES)
+    def ai_case():
+        data = request.get_json()
+        if not isinstance(data, dict) or set(data) != {
+            "caseId",
+            "profile",
+            "mode",
+            "outputLimit",
+        }:
+            raise LabError("Choose a fixture, prompt profile, and output cap.")
+        identity, profile, budget = data["caseId"], data["profile"], data["outputLimit"]
+        if not isinstance(identity, str) or not (
+            identity in LOG_CASES or identity in ADVICE_CASES
+        ):
+            raise LabError("Choose a built-in evaluation fixture.")
+        if profile not in ("full", "compact"):
+            raise LabError("Choose Full or Compact for the prompt profile.")
+        if type(budget) is not int or not MIN_OUTPUT_TOKENS <= budget <= limit:
+            raise LabError(f"Choose an output cap from {MIN_OUTPUT_TOKENS} to {limit}.")
+        if data["mode"] != mode:
+            raise LabError(
+                "The workspace reply mode changed. Reload the model settings.", 409
+            )
+        require_model()
+
+        def simulated(instructions, context):
+            return simulate_json(instructions, context, budget)
+
+        baseline = evaluate_case(simulated, identity, profile)
+        fixture = LOG_CASES.get(identity) or ADVICE_CASES[identity]
+        measured = (
+            evaluate_case(
+                lambda instructions, context: complete(instructions, context, budget),
+                identity,
+                profile,
+            )
+            if mode == "endpoint"
+            else None
+        )
+        return jsonify(
+            format="hardware-tester-model-case",
+            version=1,
+            evaluatedAt=now(),
+            caseId=identity,
+            title=fixture[0],
+            mode=mode,
+            profile=profile if identity in LOG_CASES else None,
+            outputLimit=budget,
+            model=model if measured is not None else None,
+            simulated=baseline,
+            endpoint=measured,
         )
 
     @app.post(AI_CONNECTION_TEST)
@@ -268,10 +421,15 @@ def register_log_review(app, lab):
             )
         elif task == "setup":
             profile, adapter = data.get("profile"), data.get("adapter")
-            if profile not in ("temperature", "valve", "relay") or adapter not in (
-                "simulation",
-                "serial",
-                "mqtt",
+            if (
+                not isinstance(profile, str)
+                or profile not in PROFILES
+                or adapter
+                not in (
+                    "simulation",
+                    "serial",
+                    "mqtt",
+                )
             ):
                 raise LabError("Choose a device profile and a supported adapter.")
             context = {"task": task, "profile": profile, "adapter": adapter}

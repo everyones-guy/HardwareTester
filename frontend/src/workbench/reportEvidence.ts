@@ -11,6 +11,8 @@ function evidence(run: TestRun) {
       ? {
           profile: config.device.kind,
           adapter: config.device.adapter ?? null,
+          setup: config.device.setup,
+          measurement: config.device.measurement,
           protocol: config.device.protocol,
           baudrate: config.device.adapter === 'serial' ? config.device.baudrate : undefined,
           fault: config.device.fault,
@@ -19,10 +21,11 @@ function evidence(run: TestRun) {
                 name: scenario.name,
                 version: scenario.version,
                 startingCursor: config.device.scenarioCursor ?? 0,
-                frames: scenario.frames.map(({ behavior, count, delayMs }) => ({
+                frames: scenario.frames.map(({ behavior, count, delayMs, value }) => ({
                   behavior,
                   count,
                   delayMs,
+                  ...(behavior === 'reading' ? { value } : {}),
                 })),
               }
             : null,

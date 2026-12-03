@@ -1,4 +1,4 @@
-import { isLabState, LabState } from './simulator';
+import { isLabState, type DeviceKind, LabState } from './simulator';
 import { csrfToken } from './Accounts';
 export interface Peripheral {
   id: string;
@@ -49,7 +49,7 @@ export interface SavedPlan {
   id: string;
   name: string;
   description: string;
-  kind: 'temperature' | 'valve' | 'relay';
+  kind: DeviceKind;
   version: number;
   steps: PlanStep[];
   uiSource?: UiPlanSource;
@@ -77,7 +77,7 @@ export interface ValidationSuite {
   version: number;
   name: string;
   description: string;
-  kind: 'temperature' | 'valve' | 'relay';
+  kind: DeviceKind;
   planId: string;
   cases: SuiteCase[];
 }
@@ -123,13 +123,16 @@ export const labApiPath = (path: string) => `/api/lab${path}`;
 export const logReviewPath = '/ai/log-review';
 export const aiSuggestionsPath = '/ai/suggestions';
 export const aiEvaluationPath = '/ai/evaluation';
+export const aiCasesPath = `${aiEvaluationPath}/cases`;
 export const simulatorStressPath = '/suite-runs/stress';
+export const serialInventoryPath = '/discovery/serial';
 
 export interface AiConfig {
   configured: boolean;
   limit: number;
   mode: 'simulated' | 'endpoint' | 'disabled';
   outputLimit: number;
+  modelId?: string | null;
 }
 
 export interface AiUsage {
@@ -201,6 +204,10 @@ export interface BackupPreview {
   }[];
 }
 export const workspaceRequest = requestLab;
+
+export function requestSerialInventory() {
+  return requestLab<unknown>(serialInventoryPath);
+}
 
 export async function fetchFirmwareBinary(
   digest: string,
