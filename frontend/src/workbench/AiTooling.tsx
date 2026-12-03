@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useSearchParams } from 'react-router-dom';
+import AiModelLab from './AiModelLab';
+import AiTokenUsage from './AiTokenUsage';
 import ApiAction from './ApiAction';
 import DashboardTabs, { useDashboardTab } from './DashboardTabs';
 import TestDraft from './TestDraft';
@@ -8,10 +10,19 @@ import ToolingWalkthroughs from './ToolingWalkthroughs';
 import {
   logReviewPath,
   simulatorStressPath,
+  type AiConfig,
+  type AiUsage,
   type ServerResponse,
   workspaceRequest,
 } from './backend';
-import { profiles, type DeviceKind, type LabState, type LogEntry } from './simulator';
+import {
+  profiles,
+  type Device,
+  type DeviceKind,
+  type LabState,
+  type LogEntry,
+  type TestRun,
+} from './simulator';
 import './ai-tooling.css';
 
 const localLimit = 40;
@@ -24,10 +35,14 @@ const tools = [
   ['suggestions', 'Test suggestions'],
   ['setup', 'Hardware setup'],
   ['stress', 'Simulator stress test'],
+  ['model', 'Model and token lab'],
 ] as const;
 
 interface Review {
   reviewed: number;
+  submitted?: number;
+  mode?: AiConfig['mode'];
+  usage?: AiUsage | null;
   highlights: { entry: LogEntry; reason: string }[];
 }
 
@@ -52,6 +67,9 @@ export default function AiTooling({
   canAdmin,
   busy,
   action,
+  canPrepareBaseline,
+  onBaseline,
+  onCompare,
 }: {
   lab: LabState;
   connected: boolean;
@@ -59,12 +77,15 @@ export default function AiTooling({
   canAdmin: boolean;
   busy: boolean;
   action: (path: string, method?: string, data?: unknown) => Promise<ServerResponse | undefined>;
+  canPrepareBaseline: boolean;
+  onBaseline: (device: Device) => void;
+  onCompare: (run: TestRun) => void;
 }) {
   const [params] = useSearchParams();
   const { tab: tool } = useDashboardTab(tools, 'tool');
   const draftProfile = (Object.keys(profiles).find((id) => id === params.get('profile')) ??
     'temperature') as DeviceKind;
-  const [model, setModel] = useState<{ configured: boolean; limit: number }>();
+  const [model, setModel] = useState<AiConfig>();
   const [useAi, setUseAi] = useState(false);
   const [review, setReview] = useState<{ result: Review; ai: boolean }>();
   const [pending, setPending] = useState(false);
@@ -80,18 +101,19 @@ export default function AiTooling({
     lab.runs.some((run) => run.status === 'running') ||
     lab.suiteRuns?.some((report) => report.status === 'running');
   const aiAvailable = Boolean(connected && canOperate && model?.configured);
+  const simulated = model?.mode === 'simulated';
 
   useEffect(() => {
     setModel(undefined);
     setUseAi(false);
-    if (!connected || !canOperate) return;
+    if (!connected) return;
     let current = true;
-    void workspaceRequest<{ configured: boolean; limit: number }>('/ai/config')
+    void workspaceRequest<AiConfig>('/ai/config')
       .then((result) => {
         if (current) setModel(result);
       })
       .catch(() => {
-        if (current) setModel({ configured: false, limit: localLimit });
+        if (current) setModel(undefined);
       });
     return () => {
       current = false;
@@ -159,13 +181,26 @@ export default function AiTooling({
         <TestDraft
           key={draftProfile}
           initialKind={draftProfile}
+          scenarios={lab.scenarios ?? []}
           canSave={canAdmin && connected}
           busy={busy || Boolean(benchBusy)}
           action={action}
         />
       )}
-      {tool === 'suggestions' && <TestSuggestions lab={lab} aiAvailable={aiAvailable} />}
-      {tool === 'setup' && <HardwareSetup aiAvailable={aiAvailable} />}
+      {tool === 'suggestions' && (
+        <TestSuggestions lab={lab} aiAvailable={aiAvailable} simulated={simulated} />
+      )}
+      {tool === 'setup' && (
+        <HardwareSetup
+          aiAvailable={aiAvailable}
+          simulated={simulated}
+          lab={lab}
+          canPrepare={canPrepareBaseline && !busy && !benchBusy}
+          onBaseline={onBaseline}
+          onCompare={onCompare}
+        />
+      )}
+      {tool === 'model' && <AiModelLab connected={connected} config={model} />}
 
       {(tool === 'logs' || tool === 'stress') && (
         <div className={tool === 'logs' ? 'ai-tooling-grid' : undefined}>
@@ -180,11 +215,13 @@ export default function AiTooling({
                   disabled={!aiAvailable || pending}
                   onChange={(event) => setUseAi(event.target.checked)}
                 />
-                Use the configured AI model
+                {simulated ? 'Use simulated model' : 'Use the configured AI model'}
               </label>
               <p>
                 {aiAvailable
-                  ? 'AI review sends recent log messages and their severity to the configured model. It returns highlights with the original events.'
+                  ? simulated
+                    ? 'The simulator uses recent workspace logs and returns fixture replies without contacting a provider.'
+                    : 'AI review sends recent log messages and their severity to the configured model. It returns highlights with the original events.'
                   : 'Error-level review is available here. A configured Flask model and operator access enable AI review.'}
               </p>
               {!model?.configured && (
@@ -223,8 +260,17 @@ export default function AiTooling({
                 <div className="ai-tooling-results">
                   <p role="status">
                     {review.result.reviewed} events reviewed · {review.result.highlights.length}{' '}
-                    {review.ai ? 'AI highlights' : 'error highlights'}
+                    {review.result.mode === 'simulated'
+                      ? 'simulated highlights'
+                      : review.ai
+                        ? 'AI highlights'
+                        : 'error highlights'}
                   </p>
+                  {review.result.submitted !== undefined &&
+                    review.result.submitted < review.result.reviewed && (
+                      <p>{review.result.submitted} events sent after grouping repeated messages.</p>
+                    )}
+                  <AiTokenUsage usage={review.result.usage ?? null} />
                   {review.result.highlights.length === 0 ? (
                     <p>
                       {review.ai

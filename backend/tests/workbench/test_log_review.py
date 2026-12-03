@@ -3,7 +3,7 @@ import json
 from urllib.error import HTTPError
 
 import pytest
-from Hardware_Tester_App import create_app, log_review
+from Hardware_Tester_App import ai_model, create_app, log_review
 
 from test_auth import setup, user
 
@@ -16,6 +16,8 @@ def app(tmp_path):
             "LAB_DB_PATH": str(tmp_path / "ai.sqlite3"),
             "LAB_WORKER": False,
             "LAB_AUTH_ENABLED": True,
+            "LAB_AI_MODE": "endpoint",
+            "LAB_AI_MAX_OUTPUT_TOKENS": 320,
             "LAB_AI_BASE_URL": "http://127.0.0.1:11434/v1",
             "LAB_AI_MODEL": "test-model",
             "LAB_AI_API_KEY": "",
@@ -41,24 +43,31 @@ def test_log_review_checks_role_limits_scope_and_validates_evidence(app, monkeyp
         def open(self, request, timeout):
             assert request.full_url == "http://127.0.0.1:11434/v1/chat/completions"
             payload = json.loads(request.data)
+            assert payload["max_tokens"] == 320
             submissions.append(json.loads(payload["messages"][-1]["content"]))
             highlights = [{"event": model_event["number"], "reason": "Timed out."}]
             return io.BytesIO(
                 json.dumps(
                     {
+                        "usage": {"prompt_tokens": 40, "completion_tokens": 10},
                         "choices": [
                             {
                                 "message": {
                                     "content": json.dumps({"highlights": highlights}),
                                 }
                             }
-                        ]
+                        ],
                     }
                 ).encode()
             )
 
-    monkeypatch.setattr(log_review, "build_opener", lambda *args: ModelEndpoint())
-    assert viewer.get("/api/lab/ai/config").json == {"configured": True, "limit": 40}
+    monkeypatch.setattr(ai_model, "build_opener", lambda *args: ModelEndpoint())
+    assert viewer.get("/api/lab/ai/config").json == {
+        "configured": True,
+        "limit": 40,
+        "mode": "endpoint",
+        "outputLimit": 320,
+    }
     assert (
         viewer.post(
             log_review.LOG_REVIEW,
@@ -75,6 +84,12 @@ def test_log_review_checks_role_limits_scope_and_validates_evidence(app, monkeyp
     response = operator.post(log_review.LOG_REVIEW, json={}, headers=headers)
     assert response.status_code == 200
     assert response.json["reviewed"] == len(submissions[0]) == 40
+    assert response.json["submitted"] == 40
+    assert response.json["usage"] == {
+        "source": "provider",
+        "inputTokens": 40,
+        "outputTokens": 10,
+    }
     assert submissions[0][0] == {
         "event": 1,
         "level": "error",
@@ -103,13 +118,13 @@ def test_suggestions_limit_model_context_and_accept_only_known_actions(
     model_action = {"id": "baseline"}
     calls = []
 
-    def model(endpoint, name, key, instructions, request):
+    def model(endpoint, name, key, instructions, request, limit):
         calls.append(request)
         return {
             "suggestions": [
                 {"id": model_action["id"], "reason": "Start with a baseline."}
             ]
-        }
+        }, None
 
     monkeypatch.setattr(log_review, "model_json", model)
     query = {"task": "tests", "deviceId": device["id"]}
@@ -188,7 +203,7 @@ def test_connection_probe_checks_access_and_reports_model_errors(app, monkeypatc
                 ).encode()
             )
 
-    monkeypatch.setattr(log_review, "build_opener", lambda *args: ModelEndpoint())
+    monkeypatch.setattr(ai_model, "build_opener", lambda *args: ModelEndpoint())
     route = log_review.AI_CONNECTION_TEST
     assert (
         viewer.post(route, json={}, headers={"X-CSRF-Token": viewer_csrf}).status_code
@@ -198,7 +213,7 @@ def test_connection_probe_checks_access_and_reports_model_errors(app, monkeypatc
 
     headers = {"X-CSRF-Token": csrf}
     response = operator.post(route, json={}, headers=headers)
-    assert response.json == {"connected": True}
+    assert response.json == {"connected": True, "mode": "endpoint", "usage": None}
     assert calls == [{"task": "HardwareTester connection check"}]
 
     endpoint["reply"] = {"ok": 1}
@@ -210,3 +225,102 @@ def test_connection_probe_checks_access_and_reports_model_errors(app, monkeypatc
     assert response.json == {
         "error": "The model server rejected the configured API key."
     }
+
+
+def unexpected_connection(*args):
+    pytest.fail("The offline AI workflow tried to contact a model endpoint")
+
+
+def test_simulated_mode_keeps_original_log_evidence_and_never_contacts_endpoint(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(ai_model, "build_opener", unexpected_connection)
+    app = create_app(
+        "testing",
+        {
+            "LAB_DB_PATH": str(tmp_path / "simulated.sqlite3"),
+            "LAB_WORKER": False,
+            "LAB_AUTH_ENABLED": False,
+            "LAB_AI_MODE": "simulated",
+            "LAB_AI_BASE_URL": "https://example.invalid/v1",
+            "LAB_AI_MODEL": "unused-test-model",
+            "LAB_AI_API_KEY": "unused-test-token",
+            "LAB_AI_MAX_OUTPUT_TOKENS": 128,
+        },
+    )
+    lab = app.extensions["lab"]
+    try:
+        lab.log(
+            "Sensor timeout waiting for acknowledgement.", "error", "sensor", "run-1"
+        )
+        lab.log(
+            "Sensor timeout waiting for acknowledgement.", "error", "sensor", "run-1"
+        )
+        lab.log(
+            "Sensor timeout waiting for acknowledgement.", "error", "sensor", "run-2"
+        )
+        client = app.test_client()
+        assert client.get("/api/lab/ai/config").json["mode"] == "simulated"
+        review = client.post(log_review.LOG_REVIEW, json={}).json
+        assert review["reviewed"] == len(lab.state["logs"])
+        assert review["submitted"] == review["reviewed"] - 1
+        assert [item["entry"] for item in review["highlights"]] == lab.state["logs"][:2]
+        suggestions = client.post(
+            log_review.AI_SUGGESTIONS,
+            json={
+                "task": "setup",
+                "profile": "valve",
+                "adapter": "mqtt",
+            },
+        ).json
+        assert suggestions["suggestions"][0]["id"] == "connection"
+        probe = client.post(log_review.AI_CONNECTION_TEST, json={}).json
+        assert probe["connected"] is True
+        for response in (review, suggestions, probe):
+            assert response["mode"] == "simulated"
+            assert response["usage"]["source"] == "estimate"
+            assert response["usage"]["inputTokens"] > 0
+            assert 0 < response["usage"]["outputTokens"] <= 128
+    finally:
+        lab.close()
+
+
+def test_evaluation_compares_coverage_at_a_budget_without_provider_requests(
+    app, monkeypatch
+):
+    monkeypatch.setattr(ai_model, "build_opener", unexpected_connection)
+    admin = app.test_client()
+    signed = setup(admin)
+    viewer, _ = user(app, admin, signed["csrf"], "viewer")
+    route = log_review.AI_EVALUATION
+
+    report = viewer.get(f"{route}?outputLimit=256").json
+    assert report == viewer.get(f"{route}?outputLimit=256").json
+    assert report["mode"] == "simulated"
+    assert report["outputLimit"] == 256
+    full, compact = report["profiles"]
+    assert (full["name"], compact["name"]) == ("Full", "Compact")
+    for before, after in zip(full["cases"], compact["cases"], strict=True):
+        assert before["title"] == after["title"]
+        assert after["matched"] == after["expected"]
+        assert not after["missed"]
+        assert after["extra"] == 0
+        assert after["usage"]["inputTokens"] <= before["usage"]["inputTokens"]
+        assert after["usage"]["source"] == before["usage"]["source"] == "estimate"
+    assert full["cases"][0]["extra"] > 0
+    assert (
+        full["cases"][0]["usage"]["inputTokens"]
+        > compact["cases"][0]["usage"]["inputTokens"]
+    )
+
+    tight = viewer.get(f"{route}?outputLimit=64").json
+    assert all(
+        case["usage"]["outputTokens"] <= 64
+        for profile in tight["profiles"]
+        for case in profile["cases"]
+    )
+    assert any(
+        case["missed"] for profile in tight["profiles"] for case in profile["cases"]
+    )
+    for invalid in ("0", "901", "bad", "1111"):
+        assert viewer.get(f"{route}?outputLimit={invalid}").status_code == 400

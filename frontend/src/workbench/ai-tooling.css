@@ -42,6 +42,21 @@
   border-bottom: 1px solid var(--line);
 }
 
+.ai-evaluation-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.ai-evaluation-details {
+  margin-top: 0.8rem;
+}
+
+.ai-evaluation-details summary {
+  color: var(--green);
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .ai-tooling-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

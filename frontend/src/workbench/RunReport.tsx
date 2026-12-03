@@ -1,6 +1,7 @@
 import { Device, LabState, profiles, TestRun } from './simulator';
 import './reports.css';
 import RunAudit from './RunAudit';
+import { downloadJson, runEvidenceReport } from './reportEvidence';
 export default function RunReport({
   run,
   lab,
@@ -136,6 +137,15 @@ export default function RunReport({
         )}
         <button className="button secondary" onClick={onExport}>
           Export this run
+        </button>
+        <button
+          className="button secondary"
+          disabled={run.status === 'running'}
+          onClick={() =>
+            downloadJson('hardware-tester-run-evidence.json', runEvidenceReport(run, lab.runs))
+          }
+        >
+          Export shareable evidence
         </button>
         <button className="button secondary" onClick={onLogs}>
           View run logs

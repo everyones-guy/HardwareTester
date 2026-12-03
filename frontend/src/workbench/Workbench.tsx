@@ -1543,6 +1543,20 @@ export default function Workbench() {
                   canAdmin={canAdmin}
                   busy={busy}
                   action={serverAction}
+                  canPrepareBaseline={canOperate && (!serverMode || serverReady)}
+                  onBaseline={(target) => {
+                    if (target.adapter && target.adapter !== 'simulation' && !hardwareAllowed) {
+                      announce('This workspace has hardware adapters disabled.');
+                      return;
+                    }
+                    setSelected(target.id);
+                    setPlan('smoke');
+                    navigate('/tests');
+                  }}
+                  onCompare={(run) => {
+                    setViewRun(run.id);
+                    navigate('/results?tab=analysis');
+                  }}
                 />
               }
             />

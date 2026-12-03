@@ -25,6 +25,8 @@ services:
       LAB_AI_BASE_URL: "${LAB_AI_BASE_URL:-http://host.docker.internal:11434/v1}"
       LAB_AI_MODEL: "${LAB_AI_MODEL:-}"
       LAB_AI_API_KEY: "${LAB_AI_API_KEY:-}"
+      LAB_AI_MODE: "${LAB_AI_MODE:-endpoint}"
+      LAB_AI_MAX_OUTPUT_TOKENS: "${LAB_AI_MAX_OUTPUT_TOKENS:-900}"
     volumes:
       - lab-data:/data
     restart: unless-stopped

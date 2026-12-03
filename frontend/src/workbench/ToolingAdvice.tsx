@@ -1,32 +1,39 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import AiTokenUsage from './AiTokenUsage';
 import ApiAction from './ApiAction';
-import { aiSuggestionsPath, workspaceRequest } from './backend';
+import BenchSetupPresets from './BenchSetupPresets';
+import { aiSuggestionsPath, workspaceRequest, type AiConfig, type AiUsage } from './backend';
 import { type HardwareAdapter, readHardwarePreferences } from './HardwarePreferences';
-import { type DeviceKind, type LabState, profiles } from './simulator';
+import { planKey } from './resultMetrics';
+import { type Device, type DeviceKind, type LabState, type TestRun, profiles } from './simulator';
 
 type Adapter = HardwareAdapter;
 type AdviceRequest =
   { task: 'tests'; deviceId: string } | { task: 'setup'; profile: DeviceKind; adapter: Adapter };
 
 type Suggestion = { id: string; title: string; reason: string };
+type AdviceResult = { suggestions: Suggestion[]; mode: AiConfig['mode']; usage: AiUsage | null };
 
-function ModelAdvice({ request, available }: { request: AdviceRequest; available: boolean }) {
-  const [suggestions, setSuggestions] = useState<Suggestion[]>();
+function ModelAdvice({
+  request,
+  available,
+  simulated,
+}: {
+  request: AdviceRequest;
+  available: boolean;
+  simulated: boolean;
+}) {
+  const [result, setResult] = useState<AdviceResult>();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
   async function ask() {
     setError('');
-    setSuggestions(undefined);
+    setResult(undefined);
     setPending(true);
     try {
-      const result = await workspaceRequest<{ suggestions: Suggestion[] }>(
-        aiSuggestionsPath,
-        'POST',
-        request,
-      );
-      setSuggestions(result.suggestions);
+      setResult(await workspaceRequest<AdviceResult>(aiSuggestionsPath, 'POST', request));
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not get AI suggestions.');
     } finally {
@@ -39,9 +46,11 @@ function ModelAdvice({ request, available }: { request: AdviceRequest; available
       <h3>AI suggestions</h3>
       <p>
         {available
-          ? request.task === 'tests'
-            ? 'Sends the device profile, adapter, connection status, and recent result counts to the configured model.'
-            : 'Sends the selected profile and adapter to the configured model.'
+          ? simulated
+            ? 'The simulator prioritizes checklist options without contacting a provider.'
+            : request.task === 'tests'
+              ? 'Sends the device profile, adapter, connection status, and recent result counts to the configured model.'
+              : 'Sends the selected profile and adapter to the configured model.'
           : 'Connect a configured Flask model with operator access to ask for additional suggestions.'}
       </p>
       <ApiAction
@@ -54,25 +63,45 @@ function ModelAdvice({ request, available }: { request: AdviceRequest; available
           disabled={!available || pending}
           onClick={() => void ask()}
         >
-          {pending ? 'Getting suggestions…' : 'Get AI suggestions'}
+          {pending
+            ? 'Getting suggestions…'
+            : simulated
+              ? 'Get simulated suggestions'
+              : 'Get AI suggestions'}
         </button>
       </ApiAction>
       {error && <p role="alert">{error}</p>}
-      {suggestions && (
-        <ul aria-label="Suggested actions">
-          {suggestions.map((item) => (
-            <li key={item.id}>
-              <strong>{item.title}</strong>
-              <p>{item.reason}</p>
-            </li>
-          ))}
-        </ul>
+      {result && (
+        <>
+          {result.mode === 'simulated' && <p role="status">Simulated suggestions</p>}
+          <AiTokenUsage usage={result.usage} />
+          {result.suggestions.length ? (
+            <ul aria-label="Suggested actions">
+              {result.suggestions.map((item) => (
+                <li key={item.id}>
+                  <strong>{item.title}</strong>
+                  <p>{item.reason}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>The model returned no suggestions for this selection.</p>
+          )}
+        </>
       )}
     </div>
   );
 }
 
-export function TestSuggestions({ lab, aiAvailable }: { lab: LabState; aiAvailable: boolean }) {
+export function TestSuggestions({
+  lab,
+  aiAvailable,
+  simulated,
+}: {
+  lab: LabState;
+  aiAvailable: boolean;
+  simulated: boolean;
+}) {
   const [selectedId, setSelectedId] = useState('');
   const device = lab.devices.find((entry) => entry.id === selectedId) ?? lab.devices[0];
   const finished = lab.runs.filter(
@@ -134,6 +163,7 @@ export function TestSuggestions({ lab, aiAvailable }: { lab: LabState; aiAvailab
             key={device.id}
             request={{ task: 'tests', deviceId: device.id }}
             available={aiAvailable}
+            simulated={simulated}
           />
         </>
       ) : (
@@ -160,17 +190,80 @@ const adapterChecklist: Record<Adapter, string[]> = {
   ],
 };
 
-function SetupChecklist({ adapter }: { adapter: Adapter }) {
-  const [checked, setChecked] = useState<string[]>([]);
+function SetupChecklist({
+  adapter,
+  targets,
+  runs,
+  canPrepare,
+  onBaseline,
+  onCompare,
+}: {
+  adapter: Adapter;
+  targets: Device[];
+  runs: TestRun[];
+  canPrepare: boolean;
+  onBaseline: (device: Device) => void;
+  onCompare: (run: TestRun) => void;
+}) {
+  const [deviceId, setDeviceId] = useState('');
+  const [review, setReview] = useState<{ configuration: string; checked: string[] }>();
+  const target = targets.find((device) => device.id === deviceId);
+  const configuration = JSON.stringify([
+    target?.id,
+    target?.endpoint,
+    target?.baudrate,
+    target?.connected,
+    target?.fault,
+    target?.scenario,
+  ]);
+  const checked = review?.configuration === configuration ? review.checked : [];
+  const results = runs.filter((run) => run.deviceId === target?.id && planKey(run) === 'smoke');
+  const baseline = results.find((run) => run.baseline);
+  const comparison =
+    baseline &&
+    results.find(
+      (run) =>
+        (run.status === 'passed' || run.status === 'failed') &&
+        Date.parse(run.startedAt) > Date.parse(baseline.startedAt),
+    );
+  const blockedBySimulation =
+    adapter === 'simulation' && !!target && (target.fault !== 'none' || !!target.scenario);
   const items = [
     'Confirm the device profile, units, and expected operating range.',
     ...adapterChecklist[adapter],
     'Run the connection diagnostic and confirm the observed value.',
-    'Record a read-only baseline using a known healthy device.',
+    'Confirm the target is a known healthy device and is ready for a read-only run.',
   ];
 
   return (
     <div className="ai-tooling-results">
+      <label>
+        Baseline target
+        <select
+          value={deviceId}
+          onChange={(event) => {
+            setDeviceId(event.target.value);
+            setReview(undefined);
+          }}
+        >
+          <option value="">Choose a matching device</option>
+          {targets.map((device) => (
+            <option key={device.id} value={device.id}>
+              {device.name}
+              {device.connected ? '' : ' · disconnected'}
+            </option>
+          ))}
+        </select>
+      </label>
+      {blockedBySimulation && (
+        <p>Clear the simulated fault or scenario in Devices to prepare a healthy baseline.</p>
+      )}
+      {target?.diagnostics?.[0] && (
+        <p>
+          Latest connection diagnostic {target.diagnostics[0].status} ·{' '}
+          {new Date(target.diagnostics[0].checkedAt).toLocaleString()}
+        </p>
+      )}
       <p role="status">
         {checked.length} of {items.length} setup checks complete
       </p>
@@ -180,13 +273,15 @@ function SetupChecklist({ adapter }: { adapter: Adapter }) {
             <label className="ai-tooling-toggle">
               <input
                 type="checkbox"
+                disabled={!target}
                 checked={checked.includes(item)}
                 onChange={(event) =>
-                  setChecked(
-                    event.target.checked
+                  setReview({
+                    configuration,
+                    checked: event.target.checked
                       ? [...checked, item]
                       : checked.filter((name) => name !== item),
-                  )
+                  })
                 }
               />
               {item}
@@ -194,14 +289,57 @@ function SetupChecklist({ adapter }: { adapter: Adapter }) {
           </li>
         ))}
       </ul>
+      <div className="ai-tooling-actions">
+        <button
+          className="button primary"
+          disabled={
+            !canPrepare ||
+            !target?.connected ||
+            blockedBySimulation ||
+            checked.length !== items.length
+          }
+          onClick={() => {
+            if (target) onBaseline(target);
+          }}
+        >
+          Prepare read-only baseline
+        </button>
+        {comparison && (
+          <button className="button secondary" onClick={() => onCompare(comparison)}>
+            Compare latest run with baseline
+          </button>
+        )}
+      </div>
+      <p>
+        Choose a connected device and complete the checklist. The bench opens with Connection &amp;
+        health selected. After a passing run, mark it as the baseline in Results → Analysis.
+      </p>
     </div>
   );
 }
 
-export function HardwareSetup({ aiAvailable }: { aiAvailable: boolean }) {
+export function HardwareSetup({
+  aiAvailable,
+  simulated,
+  lab,
+  canPrepare,
+  onBaseline,
+  onCompare,
+}: {
+  aiAvailable: boolean;
+  simulated: boolean;
+  lab: LabState;
+  canPrepare: boolean;
+  onBaseline: (device: Device) => void;
+  onCompare: (run: TestRun) => void;
+}) {
   const [profile, setProfile] = useState(() => readHardwarePreferences().profile);
   const [adapter, setAdapter] = useState(() => readHardwarePreferences().adapter);
+  const [reviewVersion, setReviewVersion] = useState(0);
   const selection = `${profile}-${adapter}`;
+  const targets = lab.devices.filter(
+    (device) => device.kind === profile && (device.adapter ?? 'simulation') === adapter,
+  );
 
   return (
     <section className="panel settings-panel ai-tooling-panel">
@@ -230,7 +368,23 @@ export function HardwareSetup({ aiAvailable }: { aiAvailable: boolean }) {
           </select>
         </label>
       </div>
-      <SetupChecklist key={selection} adapter={adapter} />
+      <BenchSetupPresets
+        setup={{ profile, adapter }}
+        onLoad={(setup) => {
+          setProfile(setup.profile);
+          setAdapter(setup.adapter);
+          setReviewVersion((version) => version + 1);
+        }}
+      />
+      <SetupChecklist
+        key={`${selection}-${reviewVersion}`}
+        adapter={adapter}
+        targets={targets}
+        runs={lab.runs}
+        canPrepare={canPrepare}
+        onBaseline={onBaseline}
+        onCompare={onCompare}
+      />
       <div className="ai-tooling-actions">
         <Link className="button primary" to="/devices">
           Open devices
@@ -246,6 +400,7 @@ export function HardwareSetup({ aiAvailable }: { aiAvailable: boolean }) {
         key={selection}
         request={{ task: 'setup', profile, adapter }}
         available={aiAvailable}
+        simulated={simulated}
       />
     </section>
   );
